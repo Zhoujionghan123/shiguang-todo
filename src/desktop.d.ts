@@ -1,0 +1,17 @@
+interface DesktopBridge {
+  kind: 'main' | 'widget'
+  showWidget(): Promise<void>
+  showMain(): Promise<void>
+  openConnectionSettings(): Promise<void>
+  getPinned(): Promise<boolean>
+  getWidgetView(userId: number): Promise<string | null>
+  setWidgetView(userId: number, view: string): Promise<void>
+  setPinned(value: boolean): Promise<boolean>
+  minimize(): Promise<void>
+  closeWidget(): Promise<void>
+  onQuickAdd(callback: () => void): () => void
+}
+
+interface Window {
+  desktop?: DesktopBridge
+}
