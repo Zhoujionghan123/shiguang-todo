@@ -1,0 +1,75 @@
+# 拾光待办 · Shiguang Todo
+
+一款围绕「要事第一」设计的轻量 Windows 桌面待办工具。支持个人账号、任务分组、优先级、重要性、截止日期、四象限、日历与甘特图，以及可置顶的桌面挂件、快捷录入和系统托盘。
+
+**当前版本：0.3.0。当前阶段仅支持本机部署，未完成公网、Mac 或微信小程序版本。**
+
+## 架构与项目结构
+
+```text
+src/                         React + TypeScript 界面与多视图
+server/                      Express API、MySQL、账号与会话
+  config.js                  用户配置加载与校验
+  schema.sql                 用户、分组、任务、会话表结构
+  init-db.js                 幂等数据库初始化入口
+electron/                    Electron 客户端、挂件、托盘、连接设置
+scripts/                     Windows 部署与服务端打包脚本
+tests/                       接口、UI、桌面及部署回归测试
+public/                      图标等静态资源
+server-config.example.json   不含真实密码的配置模板
+```
+
+服务端常驻运行并提供页面和 API，数据保存在 MySQL。客户端只连接服务端，不启动数据库或后端，不携带数据库密码；关闭客户端不会停止独立服务。不同服务器地址的登录状态相互隔离。
+
+## 快速开始：源码运行
+
+前置条件：**Windows、Node.js 22+、已安装且运行的 MySQL**（推荐 MySQL 8.x）。数据库账号需拥有目标业务库的建库、建表及增删改查权限；建议使用独立业务账号。部署脚本不会安装 MySQL、授予权限、改动防火墙或配置开机自启。
+
+在项目目录打开 PowerShell：
+
+```powershell
+npm ci
+npm run build
+.\配置MySQL.cmd
+.\一键部署拾光服务.cmd
+```
+
+按提示维护 MySQL 地址、端口、库名、用户名和密码，密码输入隐藏。配置保存到本机 `server-config.json`。一键部署会检查运行环境、初始化数据库并启动服务，请保持服务窗口开启；在**另一个终端**运行客户端：
+
+```powershell
+npm run desktop
+```
+
+默认服务地址为 `http://127.0.0.1:3001`，客户端窗口或托盘中的「服务器设置」可修改连接地址。首次使用在登录页注册账号，没有预设账号密码。浏览器也可访问服务地址。
+
+## 配置与数据库维护
+
+配置示例见 [server-config.example.json](server-config.example.json)，可通过 `配置MySQL.cmd` 重新维护，或手动复制模板为 `server-config.json` 并编辑。修改后需自行重启服务。
+
+- 配置优先级：`server-config.json` > 系统环境变量 > `.env` > 默认值；存在 JSON 配置时以整个 JSON 为准。
+- 环境变量：`DB_HOST`、`DB_PORT`、`DB_DATABASE`、`DB_USER`、`DB_PASSWORD`、`PORT`。
+- 单独初始化：运行 `初始化数据库.cmd` 或 `npm run init:db`；只创建缺失的业务库和表，不删除已有用户或待办，允许重复执行。表结构见 [server/schema.sql](server/schema.sql)。
+- 配置文件含明文数据库密码，请勿分享或提交。仓库与服务端分发包均排除真实配置；修改库名意味着连接另一业务库，不会自动迁移旧数据。
+
+## 开发、打包与测试
+
+| 命令 | 用途 |
+| --- | --- |
+| `npm run desktop:dev` | 同时启动开发服务、Vite 与 Electron；开发 API 固定使用本机 3001 端口 |
+| `npm start` | 独立运行服务端，默认只监听 `127.0.0.1` |
+| `npm run pack:win` | 构建 Windows 客户端 ZIP，输出到 `release/0.3.0/` |
+| `npm run pack:server` | 将已构建页面、后端和运行依赖打包到 `release/0.3.0/server/` |
+| `npm test` | 配置、初始化、MySQL 接口、用户隔离及四象限测试，需可用的测试数据库 |
+| `npm run test:ui` | Playwright 界面回归，需本机 Chrome 和默认开发端口 |
+
+图标原始数据保存在 `public/icon.png.base64`，`npm run build` 与 `npm run dev` 会自动无损生成 `public/icon.png`，无需额外图像工具。
+
+服务端打包前需已有 `dist/`（执行 `npm run build`）；打包脚本拒绝覆盖已有服务端目录，请先妥善保留旧目录和配置。分发服务端包含运行依赖与已构建页面，解压后可直接使用一键部署，无需再次安装 npm 依赖。客户端 ZIP 必须完整解压，不能单独移动 EXE。生成目录、数据库配置和测试产物不提交到 Git。
+
+测试会创建并清理专属测试记录，请使用独立测试数据库，不要直接在生产数据上执行测试。更多桌面与部署验收脚本位于 `tests/`。
+
+## 安全与许可
+
+账号密码使用 SHA-256 预处理与 bcrypt 哈希，会话令牌通过 HttpOnly Cookie 保存，有效期 7 天；后端校验数据归属、请求来源与输入。**不要直接将当前服务暴露到公网或放宽本机访问限制。**
+
+本项目使用 [Apache License 2.0](LICENSE)。第三方依赖保留各自许可证；欢迎提交问题反馈与改进。
