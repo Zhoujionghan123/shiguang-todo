@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>拾光 · 服务器设置</title>
+  <link rel="stylesheet" href="connection.css">
+  <script src="connection-ui.js" defer></script>
+</head>
+<body>
+  <main>
+    <span class="brand">拾光待办 · 独立客户端</span>
+    <h1>连接你的服务器</h1>
+    <p>服务端保持运行，客户端随开随用。数据仍保存在服务端 MySQL，客户端无需数据库密码。</p>
+    <form id="connection-form">
+      <label for="server-url">服务器地址</label>
+      <input id="server-url" name="serverURL" type="url" required maxlength="2048" autocomplete="url" spellcheck="false" placeholder="http://127.0.0.1:3001">
+      <small>当前本机使用 HTTP；远程服务器仅支持 HTTPS。</small>
+      <div id="connection-status" role="status" aria-live="polite"></div>
+      <button type="submit" id="connect-button">测试并连接</button>
+    </form>
+    <aside><b>本机使用方法</b><ol><li>先启动「拾光服务」，并保持服务窗口开启。</li><li>填写服务启动时显示的地址。</li><li>连接后使用原有账号登录。</li></ol><span>也可从托盘菜单随时打开服务器设置。</span></aside>
+  </main>
+</body>
+</html>

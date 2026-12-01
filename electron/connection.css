@@ -1,0 +1,17 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f7f7f5; color: #26352b; font: 14px/1.55 'Microsoft YaHei', system-ui, sans-serif; }
+main { max-width: 560px; padding: 30px 32px; margin: auto; }
+.brand { color: #a64f34; font-size: 12px; font-weight: 700; letter-spacing: 1px; }
+h1 { margin: 8px 0 10px; font-size: 26px; }
+p { margin: 0 0 20px; color: #52604f; }
+label { display: block; font-weight: 700; margin-bottom: 6px; }
+input { width: 100%; border: 1px solid #aeb8aa; border-radius: 8px; background: white; padding: 11px 12px; color: #26352b; font: inherit; }
+input:focus { outline: 2px solid #ad5437; outline-offset: 2px; }
+small { display: block; margin-top: 7px; font-size: 12px; color: #52604f; }
+#connection-status { min-height: 28px; padding-top: 7px; font-size: 13px; color: #a03726; overflow-wrap: anywhere; }
+button { width: 100%; padding: 11px; margin-top: 6px; background: #ad5437; border: 0; border-radius: 8px; color: white; font: inherit; font-weight: 700; cursor: pointer; }
+button:disabled { opacity: .65; cursor: wait; }
+aside { border-top: 1px solid #d4dbcf; padding-top: 16px; margin-top: 20px; font-size: 12px; color: #52604f; }
+aside b { color: #26352b; }
+ol { padding-left: 20px; margin: 8px 0; }
+@media (max-width: 450px) { main { padding: 22px; } h1 { font-size: 23px; } }

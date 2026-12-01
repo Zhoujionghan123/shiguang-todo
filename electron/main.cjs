@@ -1,0 +1,521 @@
+const { app, BrowserWindow, globalShortcut, dialog, Menu, Tray, ipcMain, screen, net } = require('electron')
+const path = require('node:path')
+const fs = require('node:fs')
+const { pathToFileURL } = require('node:url')
+const { createHash } = require('node:crypto')
+const { normalizeServerURL } = require('./connection.cjs')
+const connectionPage = pathToFileURL(path.join(__dirname, 'connection.html')).href
+
+const WIDGET_MIN_WIDTH = 360
+const WIDGET_MIN_HEIGHT = 420
+const registeredWindows = new Map()
+const isDev = process.argv.includes('--dev')
+const iconPath = path.join(__dirname, isDev ? '../public/icon.png' : '../dist/icon.png')
+const lock = app.requestSingleInstanceLock()
+let mainWindow
+let widgetWindow
+let tray
+let closePrompt
+let connectionWindow
+let connectionError = ''
+let connecting = false
+let applicationURL
+let applicationOrigin
+let preferencesPath
+let saveTimer
+let quitting = false
+let switchVersion = 0
+let requestedMode = process.argv.includes('--widget') ? 'widget' : undefined
+const widgetViews = new Set(['all', 'today', 'quadrants', 'calendar', 'gantt', 'completed'])
+const closeActions = { ask: '每次询问', tray: '最小化到托盘', quit: '退出程序' }
+let preferences = { bounds: null, pinned: true, lastMode: 'main', views: {}, closeAction: 'ask', serverURL: 'http://127.0.0.1:3001' }
+
+if (!lock) app.quit()
+
+function validBounds(bounds) {
+  return bounds && typeof bounds === 'object'
+    && ['x', 'y', 'width', 'height'].every(key => Number.isSafeInteger(bounds[key]))
+    && Math.abs(bounds.x) <= 1000000 && Math.abs(bounds.y) <= 1000000
+    && bounds.width >= WIDGET_MIN_WIDTH && bounds.width <= 16384
+    && bounds.height >= WIDGET_MIN_HEIGHT && bounds.height <= 16384
+}
+
+function clampWidgetBounds(bounds) {
+  const area = (bounds ? screen.getDisplayMatching(bounds) : screen.getPrimaryDisplay()).workArea
+  const width = Math.max(WIDGET_MIN_WIDTH, Math.min(bounds?.width || 430, area.width))
+  const height = Math.max(WIDGET_MIN_HEIGHT, Math.min(bounds?.height || 620, area.height))
+  const x = bounds?.x ?? Math.round(area.x + (area.width - width) / 2)
+  const y = bounds?.y ?? Math.round(area.y + (area.height - height) / 2)
+  // On unusually small work areas, keep the top-left controls visible while respecting the minimum size.
+  return {
+    x: Math.max(area.x, Math.min(x, area.x + Math.max(0, area.width - width))),
+    y: Math.max(area.y, Math.min(y, area.y + Math.max(0, area.height - height))),
+    width,
+    height,
+  }
+}
+
+function readPreferences() {
+  preferencesPath = path.join(app.getPath('userData'), 'desktop-window.json')
+  try {
+    if (fs.statSync(preferencesPath).size > 16384) throw new Error('窗口偏好文件过大')
+    const saved = JSON.parse(fs.readFileSync(preferencesPath, 'utf8'))
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      if (validBounds(saved.bounds)) {
+        const { x, y, width, height } = saved.bounds
+        preferences.bounds = { x, y, width, height }
+      }
+      if (typeof saved.serverURL === 'string') {
+        try { preferences.serverURL = normalizeServerURL(saved.serverURL) } catch { /* Ignore invalid persisted addresses. */ }
+      }
+      if (typeof saved.pinned === 'boolean') preferences.pinned = saved.pinned
+      if (typeof saved.closeAction === 'string' && Object.hasOwn(closeActions, saved.closeAction)) preferences.closeAction = saved.closeAction
+      if (saved.lastMode === 'main' || saved.lastMode === 'widget') preferences.lastMode = saved.lastMode
+      if (saved.views && typeof saved.views === 'object' && !Array.isArray(saved.views)) {
+        for (const [id, view] of Object.entries(saved.views)) {
+          if (/^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) && widgetViews.has(view)) preferences.views[id] = view
+        }
+      }
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn('无法读取窗口偏好，使用默认值：', error.message)
+  }
+  preferences.bounds = clampWidgetBounds(preferences.bounds)
+}
+
+function isAlive(window) {
+  return window && !window.isDestroyed()
+}
+
+function captureWidgetPreferences() {
+  if (!isAlive(widgetWindow)) return
+  preferences.bounds = clampWidgetBounds(widgetWindow.getNormalBounds())
+  preferences.pinned = widgetWindow.isAlwaysOnTop()
+}
+
+function savePreferences() {
+  clearTimeout(saveTimer)
+  saveTimer = undefined
+  if (!preferencesPath) return
+  captureWidgetPreferences()
+  try {
+    fs.mkdirSync(path.dirname(preferencesPath), { recursive: true })
+    fs.writeFileSync(preferencesPath, JSON.stringify(preferences, null, 2), 'utf8')
+  } catch (error) {
+    console.warn('无法保存窗口偏好：', error.message)
+  }
+}
+
+function setCloseAction(action) {
+  preferences.closeAction = action
+  savePreferences()
+  updateTrayMenu()
+}
+
+function updateTrayMenu() {
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '打开拾光待办', click: revealCurrentMode },
+    { label: '关闭窗口时', submenu: Object.entries(closeActions).map(([action, label]) => ({
+      label,
+      type: 'radio',
+      checked: preferences.closeAction === action,
+      click: () => setCloseAction(action),
+    })) },
+    { label: '服务器设置', click: () => showConnectionSettings() },
+    { type: 'separator' },
+    { label: '退出程序', click: () => app.quit() },
+  ]))
+}
+
+async function requestWindowClose(window) {
+  if (closePrompt) return
+  let action = preferences.closeAction
+  if (action === 'ask') {
+    const prompt = new AbortController()
+    const version = switchVersion
+    closePrompt = prompt
+    try {
+      const { response, checkboxChecked } = await dialog.showMessageBox(window, {
+        type: 'question',
+        title: '关闭拾光待办',
+        message: '关闭窗口时，您希望怎么做？',
+        detail: '最小化到托盘后，点击通知区域的拾光图标即可恢复。也可以在托盘右键菜单中更改关闭行为。',
+        buttons: [closeActions.tray, closeActions.quit, '取消'],
+        defaultId: 0,
+        cancelId: 2,
+        checkboxLabel: '记住我的选择，不再询问',
+        noLink: true,
+        signal: prompt.signal,
+      })
+      if (response === 2 || quitting || !isAlive(window) || version !== switchVersion) return
+      action = response === 0 ? 'tray' : 'quit'
+      if (checkboxChecked) setCloseAction(action)
+    } finally {
+      closePrompt = undefined
+    }
+  }
+  if (action === 'quit') {
+    app.quit()
+  } else {
+    ++switchVersion
+    if (isAlive(mainWindow)) mainWindow.hide()
+    if (isAlive(widgetWindow)) widgetWindow.hide()
+  }
+}
+
+function schedulePreferencesSave() {
+  if (quitting) return
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(savePreferences, 350)
+}
+
+function fitWidgetToScreen() {
+  if (!isAlive(widgetWindow)) {
+    preferences.bounds = clampWidgetBounds(preferences.bounds)
+    return
+  }
+  const current = widgetWindow.getNormalBounds()
+  const bounds = clampWidgetBounds(current)
+  preferences.bounds = bounds
+  // Restore applies these bounds as well; don't unminimize a window on a display change.
+  if (!widgetWindow.isMinimized() && Object.keys(bounds).some(key => bounds[key] !== current[key])) {
+    widgetWindow.setBounds(bounds)
+  }
+}
+
+function isApplicationURL(value) {
+  try {
+    const url = new URL(value)
+    return Boolean(applicationOrigin) && ['http:', 'https:'].includes(url.protocol) && url.origin === applicationOrigin
+  } catch {
+    return false
+  }
+}
+
+function requireSender(event, widgetOnly = false) {
+  const entry = registeredWindows.get(event.sender)
+  if (quitting || !entry || !isAlive(entry.window) || event.sender.isDestroyed()
+    || entry.window.webContents !== event.sender || !event.senderFrame
+    || event.senderFrame !== event.sender.mainFrame
+    || !isApplicationURL(event.senderFrame.url) || !isApplicationURL(event.sender.getURL())
+    || (widgetOnly && entry.kind !== 'widget')) {
+    throw new Error('不允许的桌面窗口请求')
+  }
+  return entry.window
+}
+
+function requireConnectionSender(event) {
+  if (quitting || !isAlive(connectionWindow) || event.sender !== connectionWindow.webContents
+    || event.senderFrame !== event.sender.mainFrame || event.senderFrame?.url !== connectionPage
+    || event.sender.getURL() !== connectionPage) throw new Error('不允许修改服务器设置')
+}
+
+function showConnectionSettings(error = '') {
+  if (quitting) return
+  connectionError = error
+  if (isAlive(connectionWindow)) {
+    connectionWindow.show()
+    connectionWindow.focus()
+    return
+  }
+  const window = new BrowserWindow({
+    width: 560, height: 540, minWidth: 430, minHeight: 480, title: '拾光 · 服务器设置',
+    icon: iconPath, autoHideMenuBar: true, show: false, backgroundColor: '#f7f7f5',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
+      preload: path.join(__dirname, 'preload.cjs'), additionalArguments: ['--shiguang-connection'] },
+  })
+  connectionWindow = window
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  const block = (event, url) => { if (url !== connectionPage) event.preventDefault() }
+  window.webContents.on('will-navigate', block)
+  window.webContents.on('will-redirect', block)
+  window.webContents.on('will-frame-navigate', event => { if (event.url !== connectionPage) event.preventDefault() })
+  window.once('ready-to-show', () => { if (isAlive(window)) { window.show(); window.focus() } })
+  window.on('closed', () => {
+    if (connectionWindow === window) connectionWindow = undefined
+    if (!quitting && !isAlive(mainWindow) && !isAlive(widgetWindow)) app.quit()
+  })
+  void window.loadURL(connectionPage).catch(error => {
+    dialog.showErrorBox('无法打开服务器设置', error.message)
+    app.quit()
+  })
+}
+
+function registerDesktopIPC() {
+  ipcMain.handle('desktop:open-connection-settings', event => {
+    requireSender(event)
+    showConnectionSettings()
+  })
+  ipcMain.handle('connection:get', event => {
+    requireConnectionSender(event)
+    return { serverURL: preferences.serverURL, error: connectionError }
+  })
+  ipcMain.handle('connection:connect', async (event, value) => {
+    requireConnectionSender(event)
+    if (connecting) throw new Error('正在连接，请稍候')
+    const serverURL = normalizeServerURL(value)
+    connecting = true
+    try {
+      let response
+      try {
+        response = await net.fetch(`${serverURL}/api/health`, {
+          redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(5000),
+        })
+      } catch { throw new Error('无法连接服务器，请先启动服务并检查地址') }
+      const health = await response.json().catch(() => null)
+      if (!response.ok || health?.ok !== true || health.service !== 'shiguang-todo' || health.apiVersion !== 1) {
+        throw new Error('此地址不是兼容的拾光服务端，请检查服务版本')
+      }
+      requireConnectionSender(event)
+      ++switchVersion
+      closePrompt?.abort()
+      const oldWindows = [mainWindow, widgetWindow].filter(isAlive)
+      mainWindow = undefined
+      widgetWindow = undefined
+      for (const window of oldWindows) window.destroy()
+      if (preferences.serverURL !== serverURL) preferences.views = {}
+      preferences.serverURL = serverURL
+      applicationURL = serverURL
+      applicationOrigin = serverURL
+      savePreferences()
+      await showMode(requestedMode || preferences.lastMode)
+      if (isAlive(connectionWindow)) connectionWindow.close()
+      return { serverURL }
+    } finally { connecting = false }
+  })
+  ipcMain.handle('desktop:get-widget-view', (event, userId) => {
+    requireSender(event, true)
+    if (!Number.isSafeInteger(userId) || userId <= 0) throw new TypeError('账户标识无效')
+    return preferences.views[userId] || null
+  })
+  ipcMain.handle('desktop:set-widget-view', (event, userId, view) => {
+    requireSender(event, true)
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !widgetViews.has(view)) throw new TypeError('视图偏好无效')
+    preferences.views[userId] = view
+    savePreferences()
+  })
+  ipcMain.handle('desktop:show-widget', async event => {
+    requireSender(event)
+    await showMode('widget')
+  })
+  ipcMain.handle('desktop:show-main', async event => {
+    requireSender(event)
+    await showMode('main')
+  })
+  ipcMain.handle('desktop:get-pinned', event => {
+    requireSender(event)
+    return isAlive(widgetWindow) ? widgetWindow.isAlwaysOnTop() : preferences.pinned
+  })
+  ipcMain.handle('desktop:set-pinned', (event, value) => {
+    const window = requireSender(event, true)
+    if (typeof value !== 'boolean') throw new TypeError('置顶状态必须是布尔值')
+    window.setAlwaysOnTop(value)
+    preferences.pinned = window.isAlwaysOnTop()
+    savePreferences()
+    return preferences.pinned
+  })
+  ipcMain.handle('desktop:minimize', event => {
+    requireSender(event, true).minimize()
+  })
+  ipcMain.handle('desktop:close-widget', event => {
+    requireSender(event, true).close()
+  })
+}
+
+function isPresented(window) {
+  // A hidden window may still report minimized; only the selected mode is restorable from the taskbar.
+  return isAlive(window) && (window.isVisible()
+    || (window.isMinimized() && registeredWindows.get(window.webContents)?.kind === preferences.lastMode))
+}
+
+function currentMode() {
+  if (isPresented(widgetWindow)) return 'widget'
+  if (isPresented(mainWindow)) return 'main'
+  return requestedMode || preferences.lastMode
+}
+
+function createWindow(kind) {
+  const widget = kind === 'widget'
+  const window = new BrowserWindow({
+    ...(widget
+      ? { ...clampWidgetBounds(preferences.bounds), minWidth: WIDGET_MIN_WIDTH, minHeight: WIDGET_MIN_HEIGHT }
+      : { width: 1440, height: 940, minWidth: 1040, minHeight: 720 }),
+    title: '拾光待办',
+    icon: iconPath,
+    backgroundColor: '#f7f7f5',
+    autoHideMenuBar: true,
+    show: false,
+    frame: !widget,
+    movable: true,
+    resizable: true,
+    hasShadow: true,
+    skipTaskbar: false,
+    ...(widget ? { maximizable: false, fullscreenable: false, alwaysOnTop: preferences.pinned } : {}),
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.cjs'),
+      additionalArguments: widget ? ['--shiguang-widget'] : [],
+      partition: `persist:server-${createHash('sha256').update(applicationOrigin).digest('hex')}`,
+    },
+  })
+  if (widget) widgetWindow = window
+  else mainWindow = window
+  const contents = window.webContents
+  const entry = { window, kind, ready: null }
+  registeredWindows.set(contents, entry)
+
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  const blockExternalNavigation = (event, target) => {
+    if (!isApplicationURL(target)) event.preventDefault()
+  }
+  contents.on('will-navigate', blockExternalNavigation)
+  contents.on('will-redirect', blockExternalNavigation)
+  contents.on('will-frame-navigate', event => {
+    if (!isApplicationURL(event.url)) event.preventDefault()
+  })
+  contents.on('will-prevent-unload', event => {
+    if (quitting) event.preventDefault()
+  })
+  window.on('close', event => {
+    if (quitting) return
+    event.preventDefault()
+    setImmediate(() => {
+      if (!quitting && isAlive(window)) void requestWindowClose(window).catch(error => console.error('无法处理窗口关闭：', error.message))
+    })
+  })
+  window.on('closed', () => {
+    registeredWindows.delete(contents)
+    if (widgetWindow === window) widgetWindow = undefined
+    if (mainWindow === window) mainWindow = undefined
+    // Unexpected destruction must not strand another, hidden window in the background.
+    if (!quitting && !isAlive(connectionWindow) && !isPresented(mainWindow) && !isPresented(widgetWindow)) app.quit()
+  })
+  if (widget) {
+    window.on('resize', schedulePreferencesSave)
+    window.on('move', schedulePreferencesSave)
+    window.on('restore', fitWidgetToScreen)
+  }
+
+  let onReady
+  let onClosed
+  const painted = new Promise((resolve, reject) => {
+    onReady = resolve
+    onClosed = () => reject(new Error('窗口在加载完成前已关闭'))
+    window.once('ready-to-show', onReady)
+    window.once('closed', onClosed)
+  })
+  const target = new URL(applicationURL)
+  if (widget) target.searchParams.set('mode', 'widget')
+  let loadTimer
+  const timedOut = new Promise((_, reject) => {
+    loadTimer = setTimeout(() => {
+      if (isAlive(window)) contents.stop()
+      reject(new Error('服务器连接超时'))
+    }, 8000)
+  })
+  entry.ready = Promise.race([Promise.all([painted, window.loadURL(target.href)]), timedOut])
+    .then(() => window)
+    .catch(error => {
+      if (!quitting) showConnectionSettings('未能打开服务器页面，请确认服务已启动后重试')
+      if (isAlive(window)) window.destroy()
+      throw error
+    })
+    .finally(() => {
+      clearTimeout(loadTimer)
+      window.removeListener('ready-to-show', onReady)
+      window.removeListener('closed', onClosed)
+    })
+  return entry
+}
+
+async function showMode(kind) {
+  if (quitting || !applicationURL) return null
+  requestedMode = kind
+  const version = ++switchVersion
+  const existing = kind === 'widget' ? widgetWindow : mainWindow
+  const entry = isAlive(existing) ? registeredWindows.get(existing.webContents) : createWindow(kind)
+  const window = await entry.ready
+  // A newer request wins if two lazy loads/switches overlap.
+  if (quitting || version !== switchVersion || !isAlive(window)) return null
+  if (window.isMinimized()) window.restore()
+  if (kind === 'widget') fitWidgetToScreen()
+  window.show()
+  window.focus()
+  const other = kind === 'widget' ? mainWindow : widgetWindow
+  if (isAlive(other)) other.hide()
+  preferences.lastMode = kind
+  savePreferences()
+  return window
+}
+
+function reportWindowError(error) {
+  if (quitting) return
+  console.error('无法显示拾光窗口：', error.message)
+  showConnectionSettings('无法连接服务器，请先启动服务或修改连接地址')
+}
+
+function revealCurrentMode() {
+  if (applicationURL && !quitting) void showMode(currentMode()).catch(reportWindowError)
+}
+
+if (lock) {
+  app.on('second-instance', (_event, commandLine) => {
+    if (commandLine.includes('--widget')) {
+      requestedMode = 'widget'
+      if (applicationURL && !quitting) void showMode('widget').catch(reportWindowError)
+    } else {
+      revealCurrentMode()
+    }
+  })
+  app.on('activate', revealCurrentMode)
+  app.on('before-quit', () => {
+    if (quitting) return
+    quitting = true
+    ++switchVersion
+    closePrompt?.abort()
+    savePreferences()
+  })
+  app.whenReady().then(async () => {
+    try {
+      readPreferences()
+      if (quitting) return
+      applicationURL = isDev ? 'http://127.0.0.1:5173' : preferences.serverURL
+      applicationOrigin = new URL(applicationURL).origin
+      Menu.setApplicationMenu(null)
+      tray = new Tray(iconPath)
+      tray.setToolTip('拾光待办')
+      tray.on('click', revealCurrentMode)
+      updateTrayMenu()
+      registerDesktopIPC()
+      const onDisplaysChanged = () => {
+        if (quitting) return
+        fitWidgetToScreen()
+        schedulePreferencesSave()
+      }
+      screen.on('display-removed', onDisplaysChanged)
+      screen.on('display-added', onDisplaysChanged)
+      screen.on('display-metrics-changed', onDisplaysChanged)
+      await showMode(requestedMode || preferences.lastMode).catch(reportWindowError)
+      if (quitting) return
+      globalShortcut.register('CommandOrControl+Shift+Space', () => {
+        void showMode(currentMode()).then(window => {
+          if (isAlive(window) && !quitting && isApplicationURL(window.webContents.mainFrame.url)) {
+            window.webContents.send('desktop:quick-add')
+          }
+        }).catch(reportWindowError)
+      })
+    } catch (error) {
+      console.error('拾光待办启动失败：', error.message)
+      dialog.showErrorBox('拾光待办启动失败', error.message)
+      app.quit()
+    }
+  })
+  app.on('window-all-closed', () => app.quit())
+  app.on('will-quit', () => {
+    clearTimeout(saveTimer)
+    globalShortcut.unregisterAll()
+    tray?.destroy()
+  })
+}
