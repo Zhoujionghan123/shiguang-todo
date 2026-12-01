@@ -1,0 +1,45 @@
+CREATE TABLE IF NOT EXISTS users (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(80) NOT NULL,
+  email VARCHAR(254) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL,
+  password_hash VARCHAR(60) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  created_at DATETIME(3) NOT NULL,
+  UNIQUE KEY users_email_unique (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS task_groups (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  name VARCHAR(50) NOT NULL,
+  color CHAR(7) CHARACTER SET ascii NOT NULL,
+  KEY task_groups_user (user_id),
+  CONSTRAINT task_groups_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  title VARCHAR(200) NOT NULL,
+  notes TEXT NOT NULL,
+  group_id INT UNSIGNED NULL,
+  priority ENUM('high', 'medium', 'low') NOT NULL DEFAULT 'medium',
+  important BOOLEAN NOT NULL DEFAULT FALSE,
+  start_date DATE NULL,
+  due_date DATE NULL,
+  completed BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at DATETIME(3) NOT NULL,
+  completed_at DATETIME(3) NULL,
+  KEY tasks_user (user_id, id),
+  KEY tasks_group (group_id),
+  CONSTRAINT tasks_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT tasks_group_fk FOREIGN KEY (group_id) REFERENCES task_groups(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  expires_at DATETIME(3) NOT NULL,
+  KEY sessions_user (user_id),
+  KEY sessions_expiry (expires_at),
+  CONSTRAINT sessions_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

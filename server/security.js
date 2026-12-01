@@ -1,0 +1,104 @@
+import bcrypt from 'bcryptjs';
+import { createHash, randomBytes } from 'node:crypto';
+import { fail } from './validation.js';
+
+export const SESSION_COOKIE = 'shiguang_session';
+export const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+export const COOKIE_OPTIONS = { httpOnly: true, sameSite: 'strict', secure: false, path: '/' };
+
+// Prehashing prevents bcrypt's 72-byte truncation from ignoring long-password suffixes.
+function passwordMaterial(password) {
+  return createHash('sha256').update(password, 'utf8').digest('base64');
+}
+
+export function hashPassword(password) {
+  return bcrypt.hash(passwordMaterial(password), 12);
+}
+
+export function verifyPassword(password, hash) {
+  return bcrypt.compare(passwordMaterial(password), hash);
+}
+
+export function hashToken(token) {
+  return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+export function cookieToken(req) {
+  const token = req.cookies?.[SESSION_COOKIE];
+  return typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
+}
+
+export async function issueSession(connection, userId, previousToken) {
+  await connection.execute(
+    'DELETE FROM sessions WHERE user_id = ? AND expires_at <= UTC_TIMESTAMP(3)', [userId],
+  );
+  if (previousToken) {
+    await connection.execute('DELETE FROM sessions WHERE user_id = ? AND token_hash = ?', [userId, hashToken(previousToken)]);
+  }
+  const token = randomBytes(32).toString('base64url');
+  await connection.execute(
+    'INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
+    [hashToken(token), userId, new Date(Date.now() + SESSION_LIFETIME_MS)],
+  );
+  return token;
+}
+
+export function setSessionCookie(res, token) {
+  res.cookie(SESSION_COOKIE, token, { ...COOKIE_OPTIONS, maxAge: SESSION_LIFETIME_MS });
+}
+
+export function clearSessionCookie(res) {
+  res.clearCookie(SESSION_COOKIE, COOKIE_OPTIONS);
+}
+
+export function protectRequests(req, res, next) {
+  // Binding to loopback alone does not prevent DNS rebinding.
+  const host = req.get('host')?.toLowerCase();
+  if (!host || !/^(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/.test(host)) {
+    fail('不允许的访问地址', 403);
+  }
+  if (['POST', 'PATCH', 'DELETE'].includes(req.method)) {
+    const origin = req.get('origin');
+    if (origin !== undefined) {
+      let allowed = false;
+      try {
+        const url = new URL(origin);
+        const validOrigin = ['http:', 'https:'].includes(url.protocol) && url.origin === origin;
+        const viteOrigin = origin === 'http://127.0.0.1:5173' || origin === 'http://localhost:5173';
+        allowed = validOrigin && (url.host.toLowerCase() === host || viteOrigin);
+      } catch {
+        // Invalid, opaque and multi-valued origins are never accepted.
+      }
+      if (!allowed) fail('请求来源不被允许', 403);
+    }
+    if (req.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+      fail('请求必须使用 application/json', 415);
+    }
+  }
+  next();
+}
+
+export function ipRateLimit({ maximum, windowMs }) {
+  const buckets = new Map();
+  return (req, res, next) => {
+    const now = Date.now();
+    // Never trust X-Forwarded-For: the HTTP server is directly reachable locally.
+    const key = req.socket.remoteAddress || 'unknown';
+    let bucket = buckets.get(key);
+    if (!bucket || bucket.expires <= now) {
+      for (const [ip, entry] of buckets) if (entry.expires <= now) buckets.delete(ip);
+      if (buckets.size >= 1024) {
+        res.set('Retry-After', String(Math.ceil(windowMs / 1000)));
+        return res.status(429).json({ message: '请求过于频繁，请稍后再试' });
+      }
+      bucket = { count: 0, expires: now + windowMs };
+      buckets.set(key, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > maximum) {
+      res.set('Retry-After', String(Math.max(1, Math.ceil((bucket.expires - now) / 1000))));
+      return res.status(429).json({ message: '请求过于频繁，请稍后再试' });
+    }
+    next();
+  };
+}

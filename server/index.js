@@ -1,0 +1,291 @@
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import { createDatabasePool, transaction } from './db.js';
+import { serverConfig } from './config.js';
+import {
+  HttpError, fail, bodyFields, text, emailAddress, passwordText, resourceId,
+  groupInput, taskInput, publicUser, publicGroup, publicTask,
+} from './validation.js';
+import {
+  cookieToken, hashToken, hashPassword, verifyPassword, issueSession,
+  setSessionCookie, clearSessionCookie, protectRequests, ipRateLimit,
+} from './security.js';
+
+const DEFAULT_GROUPS = [
+  ['工作事项', '#6b82c4'],
+  ['个人生活', '#77a58b'],
+  ['学习成长', '#c29965'],
+];
+const DIST_PATH = fileURLToPath(new URL('../dist/', import.meta.url));
+
+async function ownedGroup(connection, userId, id) {
+  const [rows] = await connection.execute(
+    'SELECT id, name, color FROM task_groups WHERE user_id = ? AND id = ? FOR UPDATE', [userId, id],
+  );
+  return rows[0];
+}
+
+async function checkTaskGroup(connection, userId, groupId) {
+  if (groupId !== null && !await ownedGroup(connection, userId, groupId)) {
+    fail('分组不存在或不属于当前用户');
+  }
+}
+
+function createApp(pool, dummyPasswordHash) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', false);
+  app.use((req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    next();
+  });
+  app.use(protectRequests);
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  app.use(express.json({ limit: '64kb', strict: true }));
+  app.use(cookieParser());
+
+  async function sessionUser(req) {
+    const token = cookieToken(req);
+    if (!token) return null;
+    const tokenHash = hashToken(token);
+    const [rows] = await pool.execute(
+      `SELECT u.id, u.name, u.email FROM sessions s
+       INNER JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP(3) LIMIT 1`, [tokenHash],
+    );
+    return rows[0] ? { user: publicUser(rows[0]), tokenHash } : null;
+  }
+
+  async function requireAuth(req, res, next) {
+    req.auth = await sessionUser(req);
+    if (!req.auth) {
+      clearSessionCookie(res);
+      fail('请先登录', 401);
+    }
+    next();
+  }
+
+  app.get('/api/health', (req, res) => res.json({ ok: true, service: 'shiguang-todo', apiVersion: 1 }));
+  app.get('/api/auth/me', requireAuth, (req, res) => res.json({ user: req.auth.user }));
+
+  app.post('/api/auth/register', ipRateLimit({ maximum: 10, windowMs: 60 * 60 * 1000 }), async (req, res) => {
+    const body = bodyFields(req.body, ['name', 'email', 'password']);
+    const name = text(body.name, '昵称', 1, 80);
+    const email = emailAddress(body.email);
+    const password = passwordText(body.password);
+    const passwordHash = await hashPassword(password);
+    let registered;
+    try {
+      registered = await transaction(pool, async (connection) => {
+        const [result] = await connection.execute(
+          'INSERT INTO users (name, email, password_hash, created_at) VALUES (?, ?, ?, UTC_TIMESTAMP(3))',
+          [name, email, passwordHash],
+        );
+        const user = { id: Number(result.insertId), name, email };
+        for (const [groupName, color] of DEFAULT_GROUPS) {
+          await connection.execute('INSERT INTO task_groups (user_id, name, color) VALUES (?, ?, ?)', [user.id, groupName, color]);
+        }
+        const token = await issueSession(connection, user.id, cookieToken(req));
+        return { user, token };
+      });
+    } catch (error) {
+      if (error.code === 'ER_DUP_ENTRY') fail('该邮箱已注册', 409);
+      throw error;
+    }
+    setSessionCookie(res, registered.token);
+    res.status(201).json({ user: registered.user });
+  });
+
+  app.post('/api/auth/login', ipRateLimit({ maximum: 30, windowMs: 15 * 60 * 1000 }), async (req, res) => {
+    const body = bodyFields(req.body, ['email', 'password']);
+    const email = emailAddress(body.email);
+    const password = passwordText(body.password);
+    const [rows] = await pool.execute('SELECT id, name, email, password_hash FROM users WHERE email = ? LIMIT 1', [email]);
+    const account = rows[0];
+    const matches = await verifyPassword(password, account?.password_hash || dummyPasswordHash);
+    if (!account || !matches) fail('邮箱或密码不正确', 401);
+    const user = publicUser(account);
+    const token = await transaction(pool, (connection) => issueSession(connection, user.id, cookieToken(req)));
+    setSessionCookie(res, token);
+    res.json({ user });
+  });
+
+  app.post('/api/auth/logout', async (req, res) => {
+    bodyFields(req.body, []);
+    const auth = await sessionUser(req);
+    if (auth) {
+      await pool.execute('DELETE FROM sessions WHERE user_id = ? AND token_hash = ?', [auth.user.id, auth.tokenHash]);
+    }
+    clearSessionCookie(res);
+    res.json({ ok: true });
+  });
+
+  app.use(['/api/groups', '/api/tasks'], requireAuth);
+
+  app.get('/api/groups', async (req, res) => {
+    const [rows] = await pool.execute('SELECT id, name, color FROM task_groups WHERE user_id = ? ORDER BY id', [req.auth.user.id]);
+    res.json({ groups: rows.map(publicGroup) });
+  });
+
+  app.post('/api/groups', async (req, res) => {
+    const input = groupInput(req.body);
+    const [result] = await pool.execute(
+      'INSERT INTO task_groups (user_id, name, color) VALUES (?, ?, ?)',
+      [req.auth.user.id, input.name, input.color],
+    );
+    res.status(201).json({ group: { id: Number(result.insertId), ...input } });
+  });
+
+  app.patch('/api/groups/:id', async (req, res) => {
+    const id = resourceId(req.params.id);
+    const group = await transaction(pool, async (connection) => {
+      const existing = await ownedGroup(connection, req.auth.user.id, id);
+      if (!existing) fail('分组不存在', 404);
+      const input = groupInput(req.body, existing);
+      await connection.execute(
+        'UPDATE task_groups SET name = ?, color = ? WHERE user_id = ? AND id = ?',
+        [input.name, input.color, req.auth.user.id, id],
+      );
+      return { id, ...input };
+    });
+    res.json({ group });
+  });
+
+  app.delete('/api/groups/:id', async (req, res) => {
+    const id = resourceId(req.params.id);
+    await transaction(pool, async (connection) => {
+      if (!await ownedGroup(connection, req.auth.user.id, id)) fail('分组不存在', 404);
+      await connection.execute('UPDATE tasks SET group_id = NULL WHERE user_id = ? AND group_id = ?', [req.auth.user.id, id]);
+      await connection.execute('DELETE FROM task_groups WHERE user_id = ? AND id = ?', [req.auth.user.id, id]);
+    });
+    res.json({ ok: true });
+  });
+
+  app.get('/api/tasks', async (req, res) => {
+    const [rows] = await pool.execute('SELECT * FROM tasks WHERE user_id = ? ORDER BY created_at DESC, id DESC', [req.auth.user.id]);
+    res.json({ tasks: rows.map(publicTask) });
+  });
+
+  app.post('/api/tasks', async (req, res) => {
+    const input = taskInput(req.body);
+    const task = await transaction(pool, async (connection) => {
+      await checkTaskGroup(connection, req.auth.user.id, input.groupId);
+      const [result] = await connection.execute(
+        `INSERT INTO tasks
+         (user_id, title, notes, group_id, priority, important, start_date, due_date, completed, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, FALSE, UTC_TIMESTAMP(3))`,
+        [req.auth.user.id, input.title, input.notes, input.groupId, input.priority, input.important, input.startDate, input.dueDate],
+      );
+      const [rows] = await connection.execute('SELECT * FROM tasks WHERE user_id = ? AND id = ?', [req.auth.user.id, result.insertId]);
+      return publicTask(rows[0]);
+    });
+    res.status(201).json({ task });
+  });
+
+  app.patch('/api/tasks/:id', async (req, res) => {
+    const id = resourceId(req.params.id);
+    const task = await transaction(pool, async (connection) => {
+      const [rows] = await connection.execute('SELECT * FROM tasks WHERE user_id = ? AND id = ? FOR UPDATE', [req.auth.user.id, id]);
+      if (!rows[0]) fail('任务不存在', 404);
+      const existing = publicTask(rows[0]);
+      // Validate the merged record so partial edits cannot invert an existing date range.
+      const input = taskInput(req.body, existing);
+      await checkTaskGroup(connection, req.auth.user.id, input.groupId);
+      const completedAt = input.completed ? (rows[0].completed_at || new Date()) : null;
+      await connection.execute(
+        `UPDATE tasks SET title = ?, notes = ?, group_id = ?, priority = ?, important = ?,
+         start_date = ?, due_date = ?, completed = ?, completed_at = ? WHERE user_id = ? AND id = ?`,
+        [input.title, input.notes, input.groupId, input.priority, input.important,
+          input.startDate, input.dueDate, input.completed, completedAt, req.auth.user.id, id],
+      );
+      const [updated] = await connection.execute('SELECT * FROM tasks WHERE user_id = ? AND id = ?', [req.auth.user.id, id]);
+      return publicTask(updated[0]);
+    });
+    res.json({ task });
+  });
+
+  app.delete('/api/tasks/:id', async (req, res) => {
+    const id = resourceId(req.params.id);
+    const [result] = await pool.execute('DELETE FROM tasks WHERE user_id = ? AND id = ?', [req.auth.user.id, id]);
+    if (result.affectedRows === 0) fail('任务不存在', 404);
+    res.json({ ok: true });
+  });
+
+  // Unknown API routes must never return the SPA, including when dist exists.
+  app.use('/api', (req, res) => res.status(404).json({ message: '接口不存在' }));
+  app.use(express.static(DIST_PATH, { dotfiles: 'deny' }));
+  app.get(/.*/, (req, res, next) => {
+    res.sendFile(resolve(DIST_PATH, 'index.html'), (error) => {
+      if (!error) return;
+      if (error.code === 'ENOENT') return res.status(404).json({ message: '前端尚未构建，请先执行构建命令' });
+      next(error);
+    });
+  });
+  app.use((req, res) => res.status(404).json({ message: '页面不存在' }));
+  app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    if (error instanceof HttpError) return res.status(error.status).json({ message: error.message });
+    if (error.type === 'entity.too.large') return res.status(413).json({ message: '请求内容过大' });
+    if (error.type === 'entity.parse.failed') return res.status(400).json({ message: 'JSON 格式不正确' });
+    if (error.type === 'charset.unsupported' || error.type === 'encoding.unsupported') {
+      return res.status(415).json({ message: '不支持的请求编码' });
+    }
+    if (error instanceof URIError) return res.status(400).json({ message: '请求地址格式不正确' });
+    if (['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(error.code)) {
+      return res.status(503).json({ message: '数据正在更新，请稍后重试' });
+    }
+    // SQL errors can contain bound values. Never log request bodies, cookies or raw errors.
+    res.status(500).json({ message: '服务器暂时无法处理请求，请稍后重试' });
+  });
+  return app;
+}
+
+export async function startServer({ port = serverConfig.port, host = '127.0.0.1' } = {}) {
+  if (host !== '127.0.0.1') throw new Error('服务仅允许监听 127.0.0.1');
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('端口须为 0 至 65535 的整数');
+  const pool = await createDatabasePool();
+  try {
+    const dummyPasswordHash = await hashPassword(randomBytes(32).toString('hex'));
+    const app = createApp(pool, dummyPasswordHash);
+    const server = await new Promise((resolveServer, reject) => {
+      const listener = app.listen(port, host);
+      listener.once('error', reject);
+      listener.once('listening', () => {
+        listener.removeListener('error', reject);
+        resolveServer(listener);
+      });
+    });
+    return { server, pool };
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
+}
+
+// Importing this module from Electron or tests never starts a listener.
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  startServer().then(({ server, pool }) => {
+    console.log(`拾光待办服务已启动：http://127.0.0.1:${server.address().port}`);
+    console.log('请保持此窗口开启，客户端关闭后服务仍会运行；按 Ctrl+C 停止服务。');
+    let stopping = false;
+    const stop = () => {
+      if (stopping) return;
+      stopping = true;
+      server.close(() => {
+        pool.end().catch(() => { process.exitCode = 1; });
+      });
+    };
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+  }).catch(() => {
+    console.error('后端启动失败，请检查本地 MySQL 服务、数据库配置及端口占用。');
+    process.exitCode = 1;
+  });
+}

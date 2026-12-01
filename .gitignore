@@ -1,0 +1,13 @@
+node_modules/
+dist/
+release/
+.env
+.env.*
+server-config.json
+.server-config.*.tmp
+*.log
+*.tsbuildinfo
+.test-artifacts/
+login-preview.png
+public/icon.png
+.qoder/
