@@ -39,7 +39,7 @@ function makeClient(base) {
   };
 }
 
- test('输入边界：真实日期、完整密码、严格类型与局部日期合并', () => {
+test('输入边界：真实日期、完整密码、严格类型与局部日期合并', () => {
   const base = taskInput({ title: ' 测试 ', startDate: '2028-02-29', dueDate: '2028-03-01' });
   assert.equal(base.title, '测试');
   assert.equal(base.priority, 'medium');
@@ -64,7 +64,7 @@ function makeClient(base) {
   assert.equal(taskInput({ startDate: null }, base).startDate, null);
 });
 
- test('后端 MySQL 集成与用户隔离', { timeout: 120000 }, async (t) => {
+test('后端 MySQL 集成与用户隔离', { timeout: 120000 }, async (t) => {
   const suffix = randomUUID();
   const emails = [`backend-a-${suffix}@example.com`, `backend-b-${suffix}@example.com`];
   // The differing tail must matter even beyond bcrypt's native 72-byte input limit.
