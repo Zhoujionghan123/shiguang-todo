@@ -4,6 +4,75 @@
 
 当前版本：**0.3.0**。客户端支持 Windows，服务端可在本机或 Docker 中运行。暂不支持macOS 和微信小程序。
 
+## 产品截图
+
+以下截图使用演示账号和示例任务。
+
+### 我的待办
+
+按分组、截止日期和优先级整理任务，查看今日安排、重要事项和完成进度。
+
+![我的待办主界面](docs/images/dashboard.png)
+
+## 特色功能
+
+### 四象限：区分重要与紧急
+
+结合重要性、优先级和截止日期自动归类。高优先级或未来两天内到期（含逾期）的未完成任务视为紧急。
+
+![四象限任务视图](docs/images/quadrants.png)
+
+### 日历与甘特图
+
+日历按截止日期查看每日安排；甘特图展示任务的起止日期，支持双周和月度视图。
+
+<details>
+<summary>查看日历和甘特图截图</summary>
+
+**日历视图**
+
+![日历视图](docs/images/calendar.png)
+
+**甘特图**
+
+![甘特图](docs/images/gantt.png)
+
+</details>
+
+### 桌面挂件：置顶、缩小与多视图
+
+挂件可置顶、拖动和调整大小，支持待办清单、今日聚焦、四象限、日历、甘特图和完成记录，与主窗口共用数据。
+
+<table>
+  <tr>
+    <th>置顶待办清单</th>
+    <th>挂件四象限</th>
+    <th>小尺寸日历</th>
+  </tr>
+  <tr>
+    <td><img src="docs/images/widget-list.png" alt="置顶桌面挂件的待办清单" width="300"></td>
+    <td><img src="docs/images/widget-quadrants.png" alt="桌面挂件的四象限视图" width="300"></td>
+    <td><img src="docs/images/widget-small.png" alt="360×420 小尺寸挂件的日历视图" width="280"></td>
+  </tr>
+</table>
+
+### 快捷录入：一句话设置日期
+
+输入「明天 提交产品方案」后按 Enter 保存，自动识别截止日期；也可直接设置重要性和优先级。桌面客户端支持 `Ctrl+Shift+Space` 唤出挂件录入。
+
+![挂件快捷录入与日期、重要性、优先级设置](docs/images/quick-entry.png)
+
+### 客户端连接独立服务端
+
+客户端不启动数据库或后端，可在窗口或托盘中打开服务器设置。关闭客户端不会停止独立服务。
+
+<details>
+<summary>查看服务器设置截图</summary>
+
+<img src="docs/images/server-settings.png" alt="桌面客户端的服务器地址设置" width="560">
+
+</details>
+
 ## 架构与项目结构
 
 ```text
@@ -18,6 +87,7 @@ Dockerfile / compose.yaml    Docker 镜像与 MySQL 容器部署
 .env.docker.example          Docker 专用配置模板（密码留空）
 tests/                       接口、UI、桌面及部署回归测试
 public/                      图标等静态资源
+docs/images/                 产品与特色功能截图
 server-config.example.json   不含真实密码的配置模板
 ```
 
