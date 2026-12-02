@@ -2,7 +2,7 @@
 
 一款围绕「要事第一」设计的轻量 Windows 桌面待办工具。支持个人账号、任务分组、优先级、重要性、截止日期、四象限、日历与甘特图，以及可置顶的桌面挂件、快捷录入和系统托盘。
 
-**当前版本：0.3.0。当前阶段仅支持本机部署，未完成公网、Mac 或微信小程序版本。**
+当前版本：**0.3.0**。客户端支持 Windows，服务端可在本机或 Docker 中运行。暂不支持公网部署、macOS 和微信小程序。
 
 ## 架构与项目结构
 
@@ -14,6 +14,8 @@ server/                      Express API、MySQL、账号与会话
   init-db.js                 幂等数据库初始化入口
 electron/                    Electron 客户端、挂件、托盘、连接设置
 scripts/                     Windows 部署与服务端打包脚本
+Dockerfile / compose.yaml    Docker 镜像与 MySQL 容器部署
+.env.docker.example          Docker 专用配置模板（密码留空）
 tests/                       接口、UI、桌面及部署回归测试
 public/                      图标等静态资源
 server-config.example.json   不含真实密码的配置模板
@@ -42,6 +44,24 @@ npm run desktop
 
 默认服务地址为 `http://127.0.0.1:3001`，客户端窗口或托盘中的「服务器设置」可修改连接地址。首次使用在登录页注册账号，没有预设账号密码。浏览器也可访问服务地址。
 
+## Docker 部署（0.3.0）
+
+安装 Docker Engine 28+ 或最新版 Docker Desktop，并使用 Docker Compose v2.20+；Windows 的 Docker Desktop 需启用 Linux 容器。无需在宿主机安装 Node.js 或 MySQL。
+
+```powershell
+Copy-Item .env.docker.example .env.docker
+# 编辑 .env.docker，填写两个不同的强密码
+docker compose --env-file .env.docker up -d --build --wait
+```
+
+首次构建生成本地镜像 `shiguang-todo:0.3.0`，启动 MySQL 8.4 和服务端；MySQL 就绪后自动幂等建表。浏览器和桌面客户端连接 `http://127.0.0.1:3001`。若原生服务已占用 3001，将 `APP_PORT` 改为其他空闲端口，并同步修改客户端地址。
+
+- `.env.docker` 独立于原生 `.env` / `server-config.json`；数据库密码必须填写，否则 Compose 拒绝启动。密码包含 `$`、`#` 或空格时使用单引号包裹，配置文件不要提交或分享。
+- 数据保存在 `mysql_data` 命名卷，与本机 MySQL 完全独立，不会自动迁移既有待办。普通停止和重建镜像保留数据；不要删除数据库卷，升级前先备份。MySQL 只在空卷初始化账号，后续修改配置文件不会修改库内密码，需同步维护数据库账号。
+- 容器内通过专用入口监听容器接口，但宿主机只发布 `127.0.0.1` 端口；MySQL 不发布端口，服务端以非 root 用户运行。原生启动仍只监听本机，不启用公网访问。
+- 查看状态和日志：`docker compose --env-file .env.docker ps` / `docker compose --env-file .env.docker logs --tail=100 app`。停止：`docker compose --env-file .env.docker down`。
+- 独立初始化：`docker compose --env-file .env.docker exec app node server/init-db.js`；数据库连接配置仍支持 `DB_HOST`、`DB_PORT`、`DB_DATABASE`、`DB_USER`、`DB_PASSWORD`，可自行用于外置 MySQL。
+
 ## 配置与数据库维护
 
 配置示例见 [server-config.example.json](server-config.example.json)，可通过 `配置MySQL.cmd` 重新维护，或手动复制模板为 `server-config.json` 并编辑。修改后需自行重启服务。
@@ -62,7 +82,7 @@ npm run desktop
 | `npm test` | 配置、初始化、MySQL 接口、用户隔离及四象限测试，需可用的测试数据库 |
 | `npm run test:ui` | Playwright 界面回归，需本机 Chrome 和默认开发端口 |
 
-图标原始数据保存在 `public/icon.png.base64`，`npm run build` 与 `npm run dev` 会自动无损生成 `public/icon.png`，无需额外图像工具。
+图标源文件为 `public/icon.png.base64`，构建和开发启动时自动生成 `public/icon.png`。
 
 服务端打包前需已有 `dist/`（执行 `npm run build`）；打包脚本拒绝覆盖已有服务端目录，请先妥善保留旧目录和配置。分发服务端包含运行依赖与已构建页面，解压后可直接使用一键部署，无需再次安装 npm 依赖。客户端 ZIP 必须完整解压，不能单独移动 EXE。生成目录、数据库配置和测试产物不提交到 Git。
 

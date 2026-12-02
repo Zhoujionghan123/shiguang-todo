@@ -1,0 +1,49 @@
+name: shiguang-todo
+
+services:
+  app:
+    image: shiguang-todo:0.3.0
+    build:
+      context: .
+    ports:
+      - "127.0.0.1:${APP_PORT:-3001}:3001"
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_DATABASE: ${MYSQL_DATABASE:-shiguang_todo}
+      DB_USER: shiguang
+      DB_PASSWORD: ${MYSQL_PASSWORD:?请在.env.docker中设置MYSQL_PASSWORD}
+      PORT: "3001"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-shiguang_todo}
+      MYSQL_USER: shiguang
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在.env.docker中设置MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在.env.docker中设置MYSQL_ROOT_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$${MYSQL_ROOT_PASSWORD}\" mysqladmin ping --silent -h 127.0.0.1 -u root"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  mysql_data:

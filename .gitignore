@@ -3,6 +3,7 @@ dist/
 release/
 .env
 .env.*
+!.env.docker.example
 server-config.json
 .server-config.*.tmp
 *.log

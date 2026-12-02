@@ -247,8 +247,7 @@ function createApp(pool, dummyPasswordHash) {
   return app;
 }
 
-export async function startServer({ port = serverConfig.port, host = '127.0.0.1' } = {}) {
-  if (host !== '127.0.0.1') throw new Error('服务仅允许监听 127.0.0.1');
+async function listenServer(port, host) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('端口须为 0 至 65535 的整数');
   const pool = await createDatabasePool();
   try {
@@ -269,9 +268,19 @@ export async function startServer({ port = serverConfig.port, host = '127.0.0.1'
   }
 }
 
+export async function startServer({ port = serverConfig.port, host = '127.0.0.1' } = {}) {
+  if (host !== '127.0.0.1') throw new Error('服务仅允许监听 127.0.0.1');
+  return listenServer(port, host);
+}
+
+export function startContainerServer({ port = serverConfig.port } = {}) {
+  return listenServer(port, '0.0.0.0');
+}
+
 // Importing this module from Electron or tests never starts a listener.
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  startServer().then(({ server, pool }) => {
+  const start = process.argv[2] === '--container' ? startContainerServer : startServer;
+  start().then(({ server, pool }) => {
     console.log(`拾光待办服务已启动：http://127.0.0.1:${server.address().port}`);
     console.log('请保持此窗口开启，客户端关闭后服务仍会运行；按 Ctrl+C 停止服务。');
     let stopping = false;
@@ -285,7 +294,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
   }).catch(() => {
-    console.error('后端启动失败，请检查本地 MySQL 服务、数据库配置及端口占用。');
+    console.error('后端启动失败，请检查 MySQL 服务、数据库配置及端口占用。');
     process.exitCode = 1;
   });
 }
