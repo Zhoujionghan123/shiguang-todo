@@ -4,6 +4,12 @@
 
 当前版本：**0.3.0**。客户端支持 Windows，服务端可在本机或 Docker 中运行。暂不支持macOS 和微信小程序。
 
+## 部署指南
+
+服务器或本机 Docker 部署请阅读 [Docker 完整部署文档](docs/docker-deployment.md)，包含源码准备、密码配置、启动验证、SSH 隧道连接、备份恢复、更新和排障。
+
+**当前仅支持本机或 SSH 隧道访问，不支持直接通过服务器 IP、域名或移动设备连接。** GitHub 源码若缺少 `package-lock.json`，请按文档上传完整本地源码后再构建。
+
 ## 产品截图
 
 以下截图使用演示账号和示例任务。
@@ -115,6 +121,8 @@ npm run desktop
 默认服务地址为 `http://127.0.0.1:3001`，客户端窗口或托盘中的「服务器设置」可修改连接地址。首次使用在登录页注册账号，没有预设账号密码。浏览器也可访问服务地址。
 
 ## Docker 部署（0.3.0）
+
+首次部署请先阅读 [Docker 完整部署文档](docs/docker-deployment.md)，确认源码包含匹配的 `package-lock.json`。远程服务器部署后须通过 SSH 隧道连接，不要直接开放应用或数据库端口。
 
 安装 Docker Engine 28+ 或最新版 Docker Desktop，并使用 Docker Compose v2.20+；Windows 的 Docker Desktop 需启用 Linux 容器。无需在宿主机安装 Node.js 或 MySQL。
 
