@@ -16,6 +16,9 @@
     "desktop": "electron .",
     "desktop:dev": "concurrently -k \"npm run dev\" \"wait-on http://127.0.0.1:5173 http://127.0.0.1:3001/api/health && electron . --dev\"",
     "pack:win": "npm run build && electron-builder --win zip --config.electronDist=node_modules/electron/dist",
+    "pack:mac": "node scripts/pack-mac.mjs",
+    "pack:mac:x64": "node scripts/pack-mac.mjs --x64",
+    "pack:mac:arm64": "node scripts/pack-mac.mjs --arm64",
     "pack:server": "node scripts/pack-server.mjs",
     "init:db": "node server/init-db.js",
     "test:startup": "node tests/startup-benchmark.mjs",
@@ -70,8 +73,12 @@
     },
     "mac": {
       "target": [
-        "dmg"
-      ]
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "${productName} ${version} macOS ${arch} 客户端.${ext}",
+      "category": "public.app-category.productivity",
+      "icon": "public/favicon.svg"
     }
   }
 }

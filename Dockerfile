@@ -5,6 +5,7 @@ RUN npm ci --ignore-scripts
 COPY index.html tsconfig.json vite.config.ts ./
 COPY src ./src
 COPY public ./public
+COPY docs ./docs
 COPY server ./server
 COPY scripts ./scripts
 COPY README.md LICENSE server-config.example.json \

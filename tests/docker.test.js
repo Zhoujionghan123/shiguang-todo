@@ -19,6 +19,7 @@ test('Docker 配置：版本一致、非 root、仅本机端口、数据库持�
   assert.match(dockerfile, /FROM node:22-bookworm-slim AS build/);
   assert.match(dockerfile, /npm ci --ignore-scripts/);
   assert.match(dockerfile, /npm run build && npm run pack:server/);
+  assert.match(dockerfile, /COPY docs \.\/docs/);
   assert.match(dockerfile, /USER node/);
   assert.match(dockerfile, /HEALTHCHECK/);
   assert.match(dockerfile, /CMD \["node", "server\/index.js", "--container"\]/);
@@ -48,7 +49,7 @@ test('Docker 构建上下文只包含公开构建源文件，不包含配置或�
   for (const secret of ['.env', '.env.docker', 'server-config.json', 'node_modules/', 'release/', '.git/']) {
     assert.ok(!lines.includes(`!${secret}`));
   }
-  for (const source of ['package-lock.json', 'public/icon.png.base64', 'server/schema.sql', 'scripts/pack-server.mjs']) {
+  for (const source of ['package-lock.json', 'public/icon.png.base64', 'docs/images/*.png', 'server/schema.sql', 'scripts/pack-server.mjs']) {
     assert.ok(lines.includes(`!${source}`));
   }
 });

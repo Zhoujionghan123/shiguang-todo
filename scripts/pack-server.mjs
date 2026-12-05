@@ -82,7 +82,7 @@ async function packServer() {
     if (error.code === 'EEXIST') throw new PackError('服务端分发目录已存在，请先将旧目录移走后重新打包。');
     throw error;
   }
-  for (const directory of ['server', 'dist']) {
+  for (const directory of ['server', 'dist', 'docs']) {
     await cp(join(root, directory), join(output, directory), {
       recursive: true,
       dereference: true,

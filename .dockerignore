@@ -16,6 +16,9 @@
 !public/
 !public/favicon.svg
 !public/icon.png.base64
+!docs/
+!docs/images/
+!docs/images/*.png
 !server/
 !server/*.js
 !server/schema.sql
