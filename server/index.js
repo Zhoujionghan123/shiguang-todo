@@ -1,17 +1,19 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createServer as createHttpsServer } from 'node:https';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { createDatabasePool, transaction } from './db.js';
-import { serverConfig } from './config.js';
+import { serverConfig, validateNetworkConfig } from './config.js';
 import {
   HttpError, fail, bodyFields, text, emailAddress, passwordText, resourceId,
   groupInput, taskInput, publicUser, publicGroup, publicTask,
 } from './validation.js';
 import {
   cookieToken, hashToken, hashPassword, verifyPassword, issueSession,
-  setSessionCookie, clearSessionCookie, protectRequests, ipRateLimit,
+  setSessionCookie, clearSessionCookie, createRequestGuard, ipRateLimit,
 } from './security.js';
 
 const DEFAULT_GROUPS = [
@@ -34,16 +36,16 @@ async function checkTaskGroup(connection, userId, groupId) {
   }
 }
 
-function createApp(pool, dummyPasswordHash) {
+function createApp(pool, dummyPasswordHash, network) {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', false);
+  app.set('trust proxy', network.trustProxy);
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
     next();
   });
-  app.use(protectRequests);
+  app.use(createRequestGuard({ allowedHosts: network.allowedHosts }));
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
@@ -247,41 +249,79 @@ function createApp(pool, dummyPasswordHash) {
   return app;
 }
 
-async function listenServer(port, host) {
+class StartupError extends Error {}
+
+function readTLS(tls) {
+  if (!tls) return null;
+  try {
+    return { cert: readFileSync(tls.certFile), key: readFileSync(tls.keyFile) };
+  } catch {
+    throw new StartupError('无法读取 TLS 证书或私钥，请检查 certFile、keyFile 路径与读取权限');
+  }
+}
+
+async function listenServer(port, network) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('端口须为 0 至 65535 的整数');
+  const credentials = readTLS(network.tls);
   const pool = await createDatabasePool();
   try {
     const dummyPasswordHash = await hashPassword(randomBytes(32).toString('hex'));
-    const app = createApp(pool, dummyPasswordHash);
+    const app = createApp(pool, dummyPasswordHash, network);
     const server = await new Promise((resolveServer, reject) => {
-      const listener = app.listen(port, host);
-      listener.once('error', reject);
-      listener.once('listening', () => {
-        listener.removeListener('error', reject);
-        resolveServer(listener);
+      const listener = credentials ? createHttpsServer(credentials, app) : app;
+      const created = listener.listen(port, network.host);
+      created.once('error', reject);
+      created.once('listening', () => {
+        created.removeListener('error', reject);
+        resolveServer(created);
       });
     });
-    return { server, pool };
+    return { server, pool, network };
   } catch (error) {
     await pool.end();
     throw error;
   }
 }
 
-export async function startServer({ port = serverConfig.port, host = '127.0.0.1' } = {}) {
-  if (host !== '127.0.0.1') throw new Error('服务仅允许监听 127.0.0.1');
-  return listenServer(port, host);
+function networkOptions(overrides) {
+  const base = serverConfig.network;
+  try {
+    return validateNetworkConfig({
+      host: overrides.host ?? base.host,
+      allowedHosts: overrides.allowedHosts ?? base.allowedHosts,
+      trustProxy: overrides.trustProxy ?? base.trustProxy,
+      tls: overrides.tls === undefined ? base.tls : overrides.tls,
+    });
+  } catch (error) {
+    throw new StartupError(error.message);
+  }
 }
 
-export function startContainerServer({ port = serverConfig.port } = {}) {
-  return listenServer(port, '0.0.0.0');
+export async function startServer({ port = serverConfig.port, ...overrides } = {}) {
+  return listenServer(port, networkOptions(overrides));
+}
+
+// Inside a container the published port mapping decides exposure, so always bind every interface.
+export function startContainerServer({ port = serverConfig.port, ...overrides } = {}) {
+  const network = networkOptions({ ...overrides, host: '127.0.0.1' });
+  return listenServer(port, { ...network, host: '0.0.0.0' });
+}
+
+function describeAddresses(server, network) {
+  const scheme = network.tls ? 'https' : 'http';
+  const port = server.address().port;
+  const urlHost = host => (host.includes(':') ? `[${host}]` : host);
+  const lines = [`拾光待办服务已启动：${scheme}://127.0.0.1:${port}（监听 ${urlHost(network.host)}:${port}）`];
+  for (const host of network.allowedHosts) lines.push(`  远程客户端可连接：${scheme}://${urlHost(host)}:${port}`);
+  if (!network.tls && network.allowedHosts.length) lines.push('  当前为 HTTP 明文传输，仅建议在可信局域网使用；公网请配置 HTTPS。');
+  return lines;
 }
 
 // Importing this module from Electron or tests never starts a listener.
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const start = process.argv[2] === '--container' ? startContainerServer : startServer;
-  start().then(({ server, pool }) => {
-    console.log(`拾光待办服务已启动：http://127.0.0.1:${server.address().port}`);
+  start().then(({ server, pool, network }) => {
+    for (const line of describeAddresses(server, network)) console.log(line);
     console.log('请保持此窗口开启，客户端关闭后服务仍会运行；按 Ctrl+C 停止服务。');
     let stopping = false;
     const stop = () => {
@@ -293,8 +333,8 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
     };
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
-  }).catch(() => {
-    console.error('后端启动失败，请检查 MySQL 服务、数据库配置及端口占用。');
+  }).catch(error => {
+    console.error(error instanceof StartupError ? `后端启动失败：${error.message}` : '后端启动失败，请检查 MySQL 服务、数据库配置及端口占用。');
     process.exitCode = 1;
   });
 }

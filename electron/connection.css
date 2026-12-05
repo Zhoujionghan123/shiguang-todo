@@ -8,6 +8,8 @@ label { display: block; font-weight: 700; margin-bottom: 6px; }
 input { width: 100%; border: 1px solid #aeb8aa; border-radius: 8px; background: white; padding: 11px 12px; color: #26352b; font: inherit; }
 input:focus { outline: 2px solid #ad5437; outline-offset: 2px; }
 small { display: block; margin-top: 7px; font-size: 12px; color: #52604f; }
+.warning { margin: 10px 0 0; padding: 9px 11px; border-radius: 8px; background: #fbf1dd; color: #6f4a12; font-size: 12px; }
+.warning[hidden] { display: none; }
 #connection-status { min-height: 28px; padding-top: 7px; font-size: 13px; color: #a03726; overflow-wrap: anywhere; }
 button { width: 100%; padding: 11px; margin-top: 6px; background: #ad5437; border: 0; border-radius: 8px; color: white; font: inherit; font-weight: 700; cursor: pointer; }
 button:disabled { opacity: .65; cursor: wait; }

@@ -16,11 +16,12 @@
     <form id="connection-form">
       <label for="server-url">服务器地址</label>
       <input id="server-url" name="serverURL" type="url" required maxlength="2048" autocomplete="url" spellcheck="false" placeholder="http://127.0.0.1:3001">
-      <small>当前本机使用 HTTP；远程服务器仅支持 HTTPS。</small>
+      <small>支持 http:// 与 https://，可填写本机、局域网 IP 或域名，例如 https://todo.example.com。</small>
+      <p id="connection-warning" class="warning" role="note" hidden>HTTP 为明文传输，账号密码与待办内容可能被同一网络中的他人看到，仅建议在可信局域网使用；跨公网请使用 HTTPS。</p>
       <div id="connection-status" role="status" aria-live="polite"></div>
       <button type="submit" id="connect-button">测试并连接</button>
     </form>
-    <aside><b>本机使用方法</b><ol><li>先启动「拾光服务」，并保持服务窗口开启。</li><li>填写服务启动时显示的地址。</li><li>连接后使用原有账号登录。</li></ol><span>也可从托盘菜单随时打开服务器设置。</span></aside>
+    <aside><b>使用方法</b><ol><li>先在本机或服务器上启动「拾光服务」。</li><li>本机填写 http://127.0.0.1:3001；远程填写服务启动时显示的「远程客户端可连接」地址。</li><li>远程地址须已加入服务端 allowedHosts，HTTPS 证书须受系统信任。</li><li>连接后使用该服务端上的账号登录。</li></ol><span>也可从托盘菜单随时打开服务器设置。</span></aside>
   </main>
 </body>
 </html>
