@@ -2,6 +2,8 @@ import { _electron as electron, expect } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createDatabasePool } from '../server/db.js';
 import { startServer } from '../server/index.js';
 
@@ -33,6 +35,35 @@ async function widgetDetails() {
       preferences: widget.webContents.getLastWebPreferences(),
     };
   });
+}
+async function nativeStack() {
+  const handles = await desktop.evaluate(({ BrowserWindow }) => {
+    const widget = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('mode=widget'));
+    return [widget, globalThis.smokeCompetitor].map(window => window.getNativeWindowHandle().readBigUInt64LE().toString());
+  });
+  const script = `
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class WidgetStack {
+  [DllImport("user32.dll")] public static extern IntPtr GetTopWindow(IntPtr parent);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr window, uint command);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+}
+'@
+$widget = [IntPtr]::new([long]${handles[0]})
+$other = [IntPtr]::new([long]${handles[1]})
+$widgetIndex = -1; $otherIndex = -1; $index = 0
+$current = [WidgetStack]::GetTopWindow([IntPtr]::Zero)
+while ($current -ne [IntPtr]::Zero -and $index -lt 2000) {
+  if ($current -eq $widget) { $widgetIndex = $index }
+  if ($current -eq $other) { $otherIndex = $index }
+  $current = [WidgetStack]::GetWindow($current, 2); $index++
+}
+@{ above = ($widgetIndex -ge 0 -and $otherIndex -ge 0 -and $widgetIndex -lt $otherIndex); foreground = [WidgetStack]::GetForegroundWindow().ToString() } | ConvertTo-Json -Compress
+`;
+  const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 10000 });
+  return JSON.parse(stdout.trim());
 }
 function closePrompts() {
   return desktop.evaluate(() => globalThis.smokeClosePrompts);
@@ -94,9 +125,57 @@ try {
   expect(await widget.evaluate(() => typeof globalThis.require)).toBe('undefined');
   expect(await widget.locator('.widget-titlebar').evaluate(node => getComputedStyle(node).getPropertyValue('-webkit-app-region'))).toBe('drag');
   expect(await widget.locator('.widget-window-actions').evaluate(node => getComputedStyle(node).getPropertyValue('-webkit-app-region'))).toBe('no-drag');
+  if (process.platform === 'win32') {
+    await desktop.evaluate(async ({ BrowserWindow }) => {
+      const widget = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('mode=widget'));
+      globalThis.smokeCompetitor = new BrowserWindow({ ...widget.getBounds(), show: false, title: '置顶回归对照窗口', backgroundColor: '#496579', webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+      await globalThis.smokeCompetitor.loadURL('data:text/html,<h1>Window stacking test</h1>');
+      globalThis.smokeCompetitor.show();
+      globalThis.smokeCompetitor.focus();
+    });
+    await expect.poll(async () => (await nativeStack()).above, { timeout: 20000 }).toBe(true);
+    await desktop.evaluate(({ BrowserWindow }) => {
+      const widget = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('mode=widget'));
+      globalThis.smokeBlurListeners = widget.listeners('blur');
+      for (const listener of globalThis.smokeBlurListeners) widget.removeListener('blur', listener);
+      globalThis.smokeCompetitor.setAlwaysOnTop(true, 'screen-saver');
+      globalThis.smokeCompetitor.moveTop();
+    });
+    await expect.poll(async () => (await nativeStack()).above, { timeout: 20000 }).toBe(false);
+    const beforePinRestore = await nativeStack();
+    await desktop.evaluate(({ BrowserWindow }) => {
+      const widget = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('mode=widget'));
+      for (const listener of globalThis.smokeBlurListeners) widget.on('blur', listener);
+      // Windows can reject foreground activation by background test processes.
+      widget.emit('blur');
+    });
+    await expect.poll(nativeStack, { timeout: 20000 }).toEqual({ above: true, foreground: beforePinRestore.foreground });
+    await desktop.evaluate(() => globalThis.smokeCompetitor.destroy());
+  }
+  await desktop.evaluate(({ BrowserWindow }) => {
+    const widget = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('mode=widget'));
+    widget.hide();
+    widget.setAlwaysOnTop(false);
+    widget.setSize(420, 610);
+  });
+  await expect.poll(async () => JSON.parse(await fs.readFile(path.join(profile, 'desktop-window.json'), 'utf8')).pinned).toBe(true);
+  expect(await widget.evaluate(() => window.desktop.getPinned())).toBe(true);
+  await desktop.evaluate(() => globalThis.smokeTray.icon.emit('click'));
+  await expect.poll(async () => (await widgetDetails()).pinned).toBe(true);
   await widget.getByLabel('取消置顶', { exact: true }).click();
   await expect(widget.getByLabel('窗口置顶', { exact: true })).toHaveAttribute('aria-pressed', 'false');
   expect((await widgetDetails()).pinned).toBe(false);
+  if (process.platform === 'win32') {
+    await desktop.evaluate(async ({ BrowserWindow }) => {
+      const widget = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('mode=widget'));
+      globalThis.smokeCompetitor = new BrowserWindow({ ...widget.getBounds(), show: false, title: '取消置顶回归对照窗口', webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+      await globalThis.smokeCompetitor.loadURL('data:text/html,<h1>Unpinned window stacking test</h1>');
+      globalThis.smokeCompetitor.show();
+      globalThis.smokeCompetitor.focus();
+    });
+    await expect.poll(async () => (await nativeStack()).above, { timeout: 20000 }).toBe(false);
+    await desktop.evaluate(() => globalThis.smokeCompetitor.destroy());
+  }
   await widget.getByLabel('快捷添加待办').fill('明天 桌面快捷录入验收');
   await widget.getByLabel('快捷添加待办').press('Enter');
   await expect(widget.getByLabel('快捷添加待办')).toHaveValue('');
@@ -106,7 +185,7 @@ try {
   await widget.getByLabel('返回完整窗口').click();
   await expect.poll(async () => (await widgetDetails()).mainVisible).toBe(true);
   await expect(main.getByRole('button', { name: '桌面快捷录入验收', exact: true })).toBeVisible();
-  await main.keyboard.press('Control+n');
+  await main.keyboard.press(process.platform === 'darwin' ? 'Meta+n' : 'Control+n');
   await expect(main.getByRole('dialog')).toBeVisible();
   await main.getByLabel('关闭弹窗').click();
   await main.getByRole('button', { name: '桌面挂件', exact: true }).click();
