@@ -39,8 +39,14 @@ try {
   expect(await settings.evaluate(() => typeof window.desktop)).toBe('undefined');
   expect(await settings.evaluate(() => typeof globalThis.require)).toBe('undefined');
   await settings.getByLabel('服务器地址').fill('http://192.168.1.2:3001');
+  await expect(settings.getByRole('note')).toContainText('HTTP 为明文传输');
+  await settings.getByLabel('服务器地址').fill('http://127.0.0.1:1');
+  await expect(settings.getByRole('note')).toBeHidden();
   await settings.getByRole('button', { name: '测试并连接' }).click();
-  await expect(settings.getByRole('status')).toContainText('远程服务器必须使用 HTTPS');
+  await expect(settings.getByRole('status')).toContainText('无法连接服务器');
+  await settings.getByLabel('服务器地址').fill(url.replace('http://', 'https://'));
+  await settings.getByRole('button', { name: '测试并连接' }).click();
+  await expect(settings.getByRole('status')).toContainText('HTTPS 握手失败');
   await settings.getByLabel('服务器地址').fill(`http://127.0.0.1:${impostor.address().port}`);
   await settings.getByRole('button', { name: '测试并连接' }).click();
   await expect(settings.getByRole('status')).toContainText('不是兼容的拾光服务端');
