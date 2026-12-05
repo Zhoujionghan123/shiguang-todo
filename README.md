@@ -2,13 +2,14 @@
 
 一款围绕「要事第一」设计的轻量 Windows 桌面待办工具。支持个人账号、任务分组、优先级、重要性、截止日期、四象限、日历与甘特图，以及可置顶的桌面挂件、快捷录入和系统托盘。
 
-当前版本：**0.3.0**。Windows 客户端可用，macOS 已提供 Intel / Apple Silicon 构建入口，尚待真机验收。网页支持 iPhone / iPad 响应式布局，服务端可在本机或 Docker 中运行；当前不开放局域网或公网访问，不包含原生 iOS App 和微信小程序。
+当前版本：**0.3.0**。Windows 客户端可用，macOS 已提供 Intel / Apple Silicon 构建入口，尚待真机验收。网页支持 iPhone / iPad 响应式布局。服务端可在本机或 Docker 中运行，默认只接受本机连接，可按需开启局域网 HTTP 或 HTTPS 远程访问。不包含原生 iOS App 和微信小程序。
 
 ## 部署指南
 
-服务器或本机 Docker 部署请阅读 [Docker 完整部署文档](docs/docker-deployment.md)，包含源码准备、密码配置、启动验证、SSH 隧道连接、备份恢复、更新和排障。
+- [Docker 完整部署文档](docs/docker-deployment.md)：服务器或本机 Docker 部署，包含源码准备、密码配置、启动验证、SSH 隧道连接、备份恢复、更新和排障。
+- [远程访问指南](docs/remote-access.md)：让其他电脑、iPhone/iPad 通过局域网 HTTP、服务端原生 HTTPS 或 nginx / Caddy 反向代理连接，原生与 Docker 部署均适用。
 
-**当前仅支持本机或 SSH 隧道访问，不支持直接通过服务器 IP、域名或移动设备连接。** GitHub 源码若缺少 `package-lock.json`，请按文档上传完整本地源码后再构建。
+默认只能在服务器本机或通过 SSH 隧道访问。直接通过 IP 或域名访问时，需要在服务端配置允许的地址；公网必须使用 HTTPS。GitHub 源码若缺少 `package-lock.json`，请按文档上传完整本地源码后再构建。
 
 ## 产品截图
 
@@ -72,7 +73,9 @@
 
 ### 客户端连接独立服务端
 
-客户端不启动数据库或后端，可在登录页、窗口或托盘中打开服务器设置。登录页会显示当前连接的服务器地址。关闭客户端不会停止独立服务。
+客户端不启动数据库或后端，可在登录页、窗口或托盘中打开服务器设置。地址支持 `http://` 与 `https://`，可填写本机、局域网 IP 或域名；对非本机地址使用 HTTP 时会提示明文传输风险。HTTPS 证书必须受系统信任，客户端不提供跳过证书校验的选项。登录页会显示当前连接的服务器地址。关闭客户端不会停止独立服务。
+
+远程连接需要先在服务端开启，见 [远程访问指南](docs/remote-access.md)。
 
 <details>
 <summary>查看服务器设置截图</summary>
@@ -92,10 +95,11 @@ server/                      Express API、MySQL、账号与会话
 electron/                    Electron 客户端、挂件、托盘、连接设置
 scripts/                     Windows 部署与服务端打包脚本
 Dockerfile / compose.yaml    Docker 镜像与 MySQL 容器部署
+compose.https.yaml           Docker 容器原生 HTTPS 叠加配置
 .env.docker.example          Docker 专用配置模板（密码留空）
 tests/                       接口、UI、桌面及部署回归测试
 public/                      图标等静态资源
-docs/images/                 产品与特色功能截图
+docs/                        Docker 部署、远程访问文档与截图
 server-config.example.json   不含真实密码的配置模板
 ```
 
@@ -135,7 +139,7 @@ npm run pack:mac:arm64  # Apple Silicon
 
 输出位于 `release/0.3.0/`，文件名含 `macOS arm64` 或 `macOS x64`，每种架构生成 DMG 和 ZIP。打包脚本拒绝在 Windows/Linux 上执行，不复用 Windows 的 Electron 二进制。图标由已有 SVG 转换为 ICNS。
 
-客户端保留服务器设置、独立登录状态、桌面挂件和关闭询问，并补齐 macOS 应用菜单及 `⌘` 快捷键。它不会启动后端或携带数据库配置；请先在 Mac 本机运行服务端，再连接本机地址。此轮未开放跨设备访问。
+客户端保留服务器设置、独立登录状态、桌面挂件和关闭询问，并补齐 macOS 应用菜单及 `⌘` 快捷键。它不会启动后端或携带数据库配置；可连接 Mac 本机服务端，或按远程访问指南连接其他服务器。
 
 目前仅完成源码、构建参数和图标转换检查，尚未在 Mac 构建或安装验证；不包含 Apple Developer 签名、公证或 App Store 分发。
 
@@ -145,11 +149,11 @@ npm run pack:mac:arm64  # Apple Silicon
 
 手机日历以日期与任务数量展示月份，点击日期后查看当天任务；甘特图提供一周视图，时间轴只在局部横向滚动。页面保留 Safari 安全区和缩放能力，不要求安装原生 App。
 
-当前服务器仍只监听本机，外部 iPhone/iPad 暂时不能连接这台电脑；此轮先验证响应式布局，真机访问和网络部署需另行确认。
+服务端开启局域网或 HTTPS 访问后，iPhone/iPad 在 Safari 中打开同一服务器地址即可使用，见 [远程访问指南](docs/remote-access.md#iphone--ipad-与其他浏览器)。响应式布局已通过触控尺寸自动化回归，尚未在真机上验收。
 
 ## Docker 部署（0.3.0）
 
-首次部署请先阅读 [Docker 完整部署文档](docs/docker-deployment.md)，确认源码包含匹配的 `package-lock.json`。远程服务器部署后须通过 SSH 隧道连接，不要直接开放应用或数据库端口。
+首次部署请先阅读 [Docker 完整部署文档](docs/docker-deployment.md)，确认源码包含匹配的 `package-lock.json`。默认只在宿主机本机发布端口，远程服务器可通过 SSH 隧道连接；需要直接访问时按 [远程访问指南](docs/remote-access.md#5-docker-部署的远程访问) 配置，不要开放数据库端口。
 
 安装 Docker Engine 28+ 或最新版 Docker Desktop，并使用 Docker Compose v2.20+；Windows 的 Docker Desktop 需启用 Linux 容器。无需在宿主机安装 Node.js 或 MySQL。
 
@@ -163,7 +167,7 @@ docker compose --env-file .env.docker up -d --build --wait
 
 - `.env.docker` 独立于原生 `.env` / `server-config.json`；数据库密码必须填写，否则 Compose 拒绝启动。密码包含 `$`、`#` 或空格时使用单引号包裹，配置文件不要提交或分享。
 - 数据保存在 `mysql_data` 命名卷，与本机 MySQL 完全独立，不会自动迁移既有待办。普通停止和重建镜像保留数据；不要删除数据库卷，升级前先备份。MySQL 只在空卷初始化账号，后续修改配置文件不会修改库内密码，需同步维护数据库账号。
-- 容器内通过专用入口监听容器接口，但宿主机只发布 `127.0.0.1` 端口；MySQL 不发布端口，服务端以非 root 用户运行。原生启动仍只监听本机，不启用公网访问。
+- 容器内通过专用入口监听容器接口，宿主机默认只发布 `127.0.0.1` 端口；MySQL 不发布端口，服务端以非 root 用户运行。`APP_BIND`、`ALLOWED_HOSTS`、`TRUST_PROXY` 和 `compose.https.yaml` 用于局域网、HTTPS 或反向代理访问。
 - 查看状态和日志：`docker compose --env-file .env.docker ps` / `docker compose --env-file .env.docker logs --tail=100 app`。停止：`docker compose --env-file .env.docker down`。
 - 独立初始化：`docker compose --env-file .env.docker exec app node server/init-db.js`；数据库连接配置仍支持 `DB_HOST`、`DB_PORT`、`DB_DATABASE`、`DB_USER`、`DB_PASSWORD`，可自行用于外置 MySQL。
 
@@ -172,7 +176,8 @@ docker compose --env-file .env.docker up -d --build --wait
 配置示例见 [server-config.example.json](server-config.example.json)，可通过 `配置MySQL.cmd` 重新维护，或手动复制模板为 `server-config.json` 并编辑。修改后需自行重启服务。
 
 - 配置优先级：`server-config.json` > 系统环境变量 > `.env` > 默认值；存在 JSON 配置时以整个 JSON 为准。
-- 环境变量：`DB_HOST`、`DB_PORT`、`DB_DATABASE`、`DB_USER`、`DB_PASSWORD`、`PORT`。
+- 环境变量：`DB_HOST`、`DB_PORT`、`DB_DATABASE`、`DB_USER`、`DB_PASSWORD`、`PORT`；远程访问另有 `LISTEN_HOST`、`ALLOWED_HOSTS`、`TRUST_PROXY`、`TLS_CERT_FILE`、`TLS_KEY_FILE`。
+- `server-config.json` 的 `network` 项控制监听地址、允许地址、可信代理和 HTTPS 证书，默认只监听本机，详见 [远程访问指南](docs/remote-access.md)。
 - 单独初始化：运行 `初始化数据库.cmd` 或 `npm run init:db`；只创建缺失的业务库和表，不删除已有用户或待办，允许重复执行。表结构见 [server/schema.sql](server/schema.sql)。
 - 配置文件含明文数据库密码，请勿分享或提交。仓库与服务端分发包均排除真实配置；修改库名意味着连接另一业务库，不会自动迁移旧数据。
 
@@ -181,7 +186,7 @@ docker compose --env-file .env.docker up -d --build --wait
 | 命令 | 用途 |
 | --- | --- |
 | `npm run desktop:dev` | 同时启动开发服务、Vite 与 Electron；开发 API 固定使用本机 3001 端口 |
-| `npm start` | 独立运行服务端，默认只监听 `127.0.0.1` |
+| `npm start` | 独立运行服务端，默认只监听 `127.0.0.1`，远程访问按 `network` 配置 |
 | `npm run pack:win` | 构建 Windows 客户端 ZIP，输出到 `release/0.3.0/` |
 | `npm run pack:server` | 将已构建页面、后端和运行依赖打包到 `release/0.3.0/server/` |
 | `npm run pack:mac` | 在 Mac 上构建 Intel 与 Apple Silicon 客户端 DMG / ZIP |
@@ -198,6 +203,6 @@ docker compose --env-file .env.docker up -d --build --wait
 
 ## 安全与许可
 
-账号密码使用 SHA-256 预处理与 bcrypt 哈希，会话令牌通过 HttpOnly Cookie 保存，有效期 7 天；后端校验数据归属、请求来源与输入。**不要直接将当前服务暴露到公网或放宽本机访问限制。**
+账号密码使用 SHA-256 预处理与 bcrypt 哈希，会话令牌通过 HttpOnly Cookie 保存，有效期 7 天，HTTPS 下自动启用 Secure；后端校验数据归属、访问地址、请求来源与输入。**公网访问只使用 HTTPS，不要开放数据库端口，也不要关闭访问地址校验。**
 
 本项目使用 [Apache License 2.0](LICENSE)。第三方依赖保留各自许可证；欢迎提交问题反馈与改进。

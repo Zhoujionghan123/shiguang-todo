@@ -9,7 +9,7 @@ import { startContainerServer, startServer } from '../server/index.js';
 const { load } = createRequire(import.meta.url)('js-yaml');
 const root = new URL('../', import.meta.url);
 
-test('Docker 配置：版本一致、非 root、仅本机端口、数据库持久化与空密码拒绝', async () => {
+test('Docker 配置：版本一致、非 root、默认仅本机端口、可选远程访问、数据库持久化与空密码拒绝', async () => {
   const compose = load(await fs.readFile(new URL('compose.yaml', root), 'utf8'));
   const dockerfile = await fs.readFile(new URL('Dockerfile', root), 'utf8');
   const project = JSON.parse(await fs.readFile(new URL('package.json', root), 'utf8'));
@@ -21,9 +21,17 @@ test('Docker 配置：版本一致、非 root、仅本机端口、数据库持�
   assert.match(dockerfile, /npm run build && npm run pack:server/);
   assert.match(dockerfile, /COPY docs \.\/docs/);
   assert.match(dockerfile, /USER node/);
-  assert.match(dockerfile, /HEALTHCHECK/);
+  assert.match(dockerfile, /HEALTHCHECK[\s\S]*CMD \["node", "server\/healthcheck\.js"\]/);
   assert.match(dockerfile, /CMD \["node", "server\/index.js", "--container"\]/);
-  assert.deepEqual(compose.services.app.ports, ['127.0.0.1:${APP_PORT:-3001}:3001']);
+  assert.deepEqual(compose.services.app.ports, ['${APP_BIND:-127.0.0.1}:${APP_PORT:-3001}:3001']);
+  assert.equal(compose.services.app.environment.ALLOWED_HOSTS, '${ALLOWED_HOSTS:-}');
+  assert.equal(compose.services.app.environment.TRUST_PROXY, '${TRUST_PROXY:-false}');
+  const httpsOverlay = load(await fs.readFile(new URL('compose.https.yaml', root), 'utf8'));
+  assert.deepEqual(httpsOverlay.services.app.volumes, ['${TLS_CERT_DIR:?请在.env.docker中设置TLS_CERT_DIR}:/run/shiguang-certs:ro']);
+  assert.equal(httpsOverlay.services.app.environment.TLS_CERT_FILE, '/run/shiguang-certs/fullchain.pem');
+  assert.equal(httpsOverlay.services.app.environment.TLS_KEY_FILE, '/run/shiguang-certs/privkey.pem');
+  assert.match(example, /^APP_BIND=127\.0\.0\.1$/m);
+  assert.match(example, /^ALLOWED_HOSTS=$/m);
   assert.equal(compose.services.mysql.ports, undefined);
   assert.equal(compose.services.mysql.image, 'mysql:8.4');
   assert.equal(compose.services.app.depends_on.mysql.condition, 'service_healthy');
@@ -65,7 +73,7 @@ test('容器入口选择容器接口，原生入口仍只监听本机，映射�
     return nativeListen.apply(this, args);
   };
   try {
-    await assert.rejects(startServer({ port: 0, host: '0.0.0.0' }), /127\.0\.0\.1/);
+    await assert.rejects(startServer({ port: 0, host: '0.0.0.0' }), /allowedHosts/);
     backend = await startContainerServer({ port: 0 });
     assert.deepEqual(selectedHosts, ['0.0.0.0']);
     assert.equal(backend.server.address().address, '127.0.0.1');
