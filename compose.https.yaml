@@ -1,0 +1,8 @@
+# 叠加使用：docker compose --env-file .env.docker -f compose.yaml -f compose.https.yaml up -d
+services:
+  app:
+    environment:
+      TLS_CERT_FILE: /run/shiguang-certs/fullchain.pem
+      TLS_KEY_FILE: /run/shiguang-certs/privkey.pem
+    volumes:
+      - ${TLS_CERT_DIR:?请在.env.docker中设置TLS_CERT_DIR}:/run/shiguang-certs:ro

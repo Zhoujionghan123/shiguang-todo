@@ -6,7 +6,7 @@ services:
     build:
       context: .
     ports:
-      - "127.0.0.1:${APP_PORT:-3001}:3001"
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-3001}:3001"
     environment:
       DB_HOST: mysql
       DB_PORT: "3306"
@@ -14,6 +14,8 @@ services:
       DB_USER: shiguang
       DB_PASSWORD: ${MYSQL_PASSWORD:?请在.env.docker中设置MYSQL_PASSWORD}
       PORT: "3001"
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
     depends_on:
       mysql:
         condition: service_healthy

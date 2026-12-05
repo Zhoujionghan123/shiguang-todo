@@ -43,47 +43,63 @@ export async function issueSession(connection, userId, previousToken) {
   return token;
 }
 
+// Secure follows the actual (or trusted-proxy) scheme so plain-HTTP LAN deployments keep working.
+function cookieOptions(res) {
+  return { ...COOKIE_OPTIONS, secure: res.req?.secure === true };
+}
+
 export function setSessionCookie(res, token) {
-  res.cookie(SESSION_COOKIE, token, { ...COOKIE_OPTIONS, maxAge: SESSION_LIFETIME_MS });
+  res.cookie(SESSION_COOKIE, token, { ...cookieOptions(res), maxAge: SESSION_LIFETIME_MS });
 }
 
 export function clearSessionCookie(res) {
-  res.clearCookie(SESSION_COOKIE, COOKIE_OPTIONS);
+  res.clearCookie(SESSION_COOKIE, cookieOptions(res));
 }
 
-export function protectRequests(req, res, next) {
-  // Binding to loopback alone does not prevent DNS rebinding.
-  const host = req.get('host')?.toLowerCase();
-  if (!host || !/^(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/.test(host)) {
-    fail('不允许的访问地址', 403);
-  }
-  if (['POST', 'PATCH', 'DELETE'].includes(req.method)) {
-    const origin = req.get('origin');
-    if (origin !== undefined) {
-      let allowed = false;
-      try {
-        const url = new URL(origin);
-        const validOrigin = ['http:', 'https:'].includes(url.protocol) && url.origin === origin;
-        const viteOrigin = origin === 'http://127.0.0.1:5173' || origin === 'http://localhost:5173';
-        allowed = validOrigin && (url.host.toLowerCase() === host || viteOrigin);
-      } catch {
-        // Invalid, opaque and multi-valued origins are never accepted.
+const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '::1'];
+
+function hostName(host) {
+  const match = /^(?:\[([0-9a-f:.]+)\]|([a-z0-9.-]+))(?::\d{1,5})?$/.exec(host);
+  return match ? match[1] ?? match[2] : null;
+}
+
+export function createRequestGuard({ allowedHosts = [] } = {}) {
+  const allowed = new Set([...LOOPBACK_HOSTS, ...allowedHosts]);
+  return function protectRequests(req, res, next) {
+    // Listening address alone does not prevent DNS rebinding, so every Host must be listed.
+    // req.host honours X-Forwarded-Host only from proxies configured in trust proxy.
+    const host = req.host?.toLowerCase();
+    if (!host || !allowed.has(hostName(host))) {
+      fail('不允许的访问地址', 403);
+    }
+    if (['POST', 'PATCH', 'DELETE'].includes(req.method)) {
+      const origin = req.get('origin');
+      if (origin !== undefined) {
+        let accepted = false;
+        try {
+          const url = new URL(origin);
+          const validOrigin = ['http:', 'https:'].includes(url.protocol) && url.origin === origin;
+          const viteOrigin = origin === 'http://127.0.0.1:5173' || origin === 'http://localhost:5173';
+          accepted = validOrigin && (url.host.toLowerCase() === host || viteOrigin);
+        } catch {
+          // Invalid, opaque and multi-valued origins are never accepted.
+        }
+        if (!accepted) fail('请求来源不被允许', 403);
       }
-      if (!allowed) fail('请求来源不被允许', 403);
+      if (req.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+        fail('请求必须使用 application/json', 415);
+      }
     }
-    if (req.get('content-type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
-      fail('请求必须使用 application/json', 415);
-    }
-  }
-  next();
+    next();
+  };
 }
 
 export function ipRateLimit({ maximum, windowMs }) {
   const buckets = new Map();
   return (req, res, next) => {
     const now = Date.now();
-    // Never trust X-Forwarded-For: the HTTP server is directly reachable locally.
-    const key = req.socket.remoteAddress || 'unknown';
+    // req.ip only uses X-Forwarded-For from proxies listed in trust proxy.
+    const key = req.ip || 'unknown';
     let bucket = buckets.get(key);
     if (!bucket || bucket.expires <= now) {
       for (const [ip, entry] of buckets) if (entry.expires <= now) buckets.delete(ip);

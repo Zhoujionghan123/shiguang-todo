@@ -6,5 +6,11 @@
     "user": "root",
     "password": ""
   },
-  "port": 3001
+  "port": 3001,
+  "network": {
+    "host": "127.0.0.1",
+    "allowedHosts": [],
+    "trustProxy": false,
+    "tls": null
+  }
 }

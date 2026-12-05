@@ -17,6 +17,7 @@
 !public/favicon.svg
 !public/icon.png.base64
 !docs/
+!docs/*.md
 !docs/images/
 !docs/images/*.png
 !server/
