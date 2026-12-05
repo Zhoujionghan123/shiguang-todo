@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, dialog, Menu, Tray, ipcMain, screen, net } = require('electron')
+const { app, BrowserWindow, globalShortcut, dialog, Menu, Tray, ipcMain, screen, net, nativeImage } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
@@ -90,7 +90,18 @@ function isAlive(window) {
 function captureWidgetPreferences() {
   if (!isAlive(widgetWindow)) return
   preferences.bounds = clampWidgetBounds(widgetWindow.getNormalBounds())
-  preferences.pinned = widgetWindow.isAlwaysOnTop()
+}
+
+function applyWidgetPin() {
+  if (!isAlive(widgetWindow)) return
+  widgetWindow.setAlwaysOnTop(preferences.pinned, process.platform === 'win32' ? 'screen-saver' : 'floating')
+  if (preferences.pinned && widgetWindow.isVisible() && !widgetWindow.isMinimized()) widgetWindow.moveTop()
+}
+
+function setWidgetWorkspaces() {
+  if (process.platform === 'darwin' && isAlive(widgetWindow)) {
+    widgetWindow.setVisibleOnAllWorkspaces(preferences.pinned, { visibleOnFullScreen: preferences.pinned })
+  }
 }
 
 function savePreferences() {
@@ -304,13 +315,14 @@ function registerDesktopIPC() {
   })
   ipcMain.handle('desktop:get-pinned', event => {
     requireSender(event)
-    return isAlive(widgetWindow) ? widgetWindow.isAlwaysOnTop() : preferences.pinned
+    return preferences.pinned
   })
   ipcMain.handle('desktop:set-pinned', (event, value) => {
-    const window = requireSender(event, true)
+    requireSender(event, true)
     if (typeof value !== 'boolean') throw new TypeError('置顶状态必须是布尔值')
-    window.setAlwaysOnTop(value)
-    preferences.pinned = window.isAlwaysOnTop()
+    preferences.pinned = value
+    setWidgetWorkspaces()
+    applyWidgetPin()
     savePreferences()
     return preferences.pinned
   })
@@ -393,9 +405,17 @@ function createWindow(kind) {
     if (!quitting && !isAlive(connectionWindow) && !isPresented(mainWindow) && !isPresented(widgetWindow)) app.quit()
   })
   if (widget) {
+    setWidgetWorkspaces()
+    applyWidgetPin()
     window.on('resize', schedulePreferencesSave)
     window.on('move', schedulePreferencesSave)
-    window.on('restore', fitWidgetToScreen)
+    window.on('show', applyWidgetPin)
+    window.on('restore', () => { fitWidgetToScreen(); applyWidgetPin() })
+    window.on('blur', () => {
+      setImmediate(() => {
+        if (widgetWindow === window && isAlive(window) && window.isVisible() && !window.isMinimized()) applyWidgetPin()
+      })
+    })
   }
 
   let onReady
@@ -483,8 +503,25 @@ if (lock) {
       if (quitting) return
       applicationURL = isDev ? 'http://127.0.0.1:5173' : preferences.serverURL
       applicationOrigin = new URL(applicationURL).origin
-      Menu.setApplicationMenu(null)
-      tray = new Tray(iconPath)
+      Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([
+        { label: '拾光待办', submenu: [
+          { role: 'about' }, { type: 'separator' },
+          { label: '服务器设置…', click: () => showConnectionSettings() },
+          { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+          { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
+          { type: 'separator' }, { role: 'quit' },
+        ] },
+        { role: 'editMenu' },
+        { label: '窗口', submenu: [
+          { label: '打开拾光待办', click: revealCurrentMode },
+          { label: '完整窗口', click: () => void showMode('main').catch(reportWindowError) },
+          { label: '桌面挂件', click: () => void showMode('widget').catch(reportWindowError) },
+          { type: 'separator' }, { role: 'minimize' }, { role: 'front' },
+        ] },
+      ]) : null)
+      tray = new Tray(process.platform === 'darwin'
+        ? nativeImage.createFromPath(iconPath).resize({ width: 18, height: 18 })
+        : iconPath)
       tray.setToolTip('拾光待办')
       tray.on('click', revealCurrentMode)
       updateTrayMenu()

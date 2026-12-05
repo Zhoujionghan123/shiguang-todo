@@ -2,7 +2,7 @@
 
 一款围绕「要事第一」设计的轻量 Windows 桌面待办工具。支持个人账号、任务分组、优先级、重要性、截止日期、四象限、日历与甘特图，以及可置顶的桌面挂件、快捷录入和系统托盘。
 
-当前版本：**0.3.0**。客户端支持 Windows，服务端可在本机或 Docker 中运行。暂不支持macOS 和微信小程序。
+当前版本：**0.3.0**。Windows 客户端可用，macOS 已提供 Intel / Apple Silicon 构建入口，尚待真机验收。网页支持 iPhone / iPad 响应式布局，服务端可在本机或 Docker 中运行；当前不开放局域网或公网访问，不包含原生 iOS App 和微信小程序。
 
 ## 部署指南
 
@@ -47,7 +47,9 @@
 
 ### 桌面挂件：置顶、缩小与多视图
 
-挂件可置顶、拖动和调整大小，支持待办清单、今日聚焦、四象限、日历、甘特图和完成记录，与主窗口共用数据。
+挂件可置顶、拖动和调整大小，支持待办清单、今日聚焦、四象限、日历、甘特图和完成记录，与主窗口共用数据。置顶选择独立保存，在显示、恢复和失焦时重新应用原生窗口层级，不通过定时抢焦点保持置顶。
+
+置顶不能覆盖 UAC 安全桌面或独占全屏应用；多个置顶软件同时争抢层级时，不保证永久压过对方。macOS 挂件开启置顶时还会设置跨桌面与全屏空间显示，实际效果需在 Mac 上验收。
 
 <table>
   <tr>
@@ -70,7 +72,7 @@
 
 ### 客户端连接独立服务端
 
-客户端不启动数据库或后端，可在窗口或托盘中打开服务器设置。关闭客户端不会停止独立服务。
+客户端不启动数据库或后端，可在登录页、窗口或托盘中打开服务器设置。登录页会显示当前连接的服务器地址。关闭客户端不会停止独立服务。
 
 <details>
 <summary>查看服务器设置截图</summary>
@@ -118,7 +120,32 @@ npm run build
 npm run desktop
 ```
 
-默认服务地址为 `http://127.0.0.1:3001`，客户端窗口或托盘中的「服务器设置」可修改连接地址。首次使用在登录页注册账号，没有预设账号密码。浏览器也可访问服务地址。
+默认服务地址为 `http://127.0.0.1:3001`，客户端登录页、窗口或托盘中的「服务器设置」可修改连接地址。首次使用在登录页注册账号，没有预设账号密码。浏览器也可访问服务地址。
+
+## macOS 客户端构建（待真机验收）
+
+在 Mac 的项目源码目录中安装 Node.js 22+，再运行：
+
+```bash
+npm ci
+npm run pack:mac:arm64  # Apple Silicon
+# Intel Mac 使用 npm run pack:mac:x64
+# 同时构建两种架构使用 npm run pack:mac
+```
+
+输出位于 `release/0.3.0/`，文件名含 `macOS arm64` 或 `macOS x64`，每种架构生成 DMG 和 ZIP。打包脚本拒绝在 Windows/Linux 上执行，不复用 Windows 的 Electron 二进制。图标由已有 SVG 转换为 ICNS。
+
+客户端保留服务器设置、独立登录状态、桌面挂件和关闭询问，并补齐 macOS 应用菜单及 `⌘` 快捷键。它不会启动后端或携带数据库配置；请先在 Mac 本机运行服务端，再连接本机地址。此轮未开放跨设备访问。
+
+目前仅完成源码、构建参数和图标转换检查，尚未在 Mac 构建或安装验证；不包含 Apple Developer 签名、公证或 App Store 分发。
+
+## iPhone / iPad 网页布局
+
+手机使用底部六视图导航，支持分组筛选与管理、快捷录入、完整任务详情和完成记录；平板保留较宽的多列布局。触控输入字号不小于 16px，常用按钮提供较大的点击区域，弹窗按可视空间调整并可内部滚动。
+
+手机日历以日期与任务数量展示月份，点击日期后查看当天任务；甘特图提供一周视图，时间轴只在局部横向滚动。页面保留 Safari 安全区和缩放能力，不要求安装原生 App。
+
+当前服务器仍只监听本机，外部 iPhone/iPad 暂时不能连接这台电脑；此轮先验证响应式布局，真机访问和网络部署需另行确认。
 
 ## Docker 部署（0.3.0）
 
@@ -157,8 +184,11 @@ docker compose --env-file .env.docker up -d --build --wait
 | `npm start` | 独立运行服务端，默认只监听 `127.0.0.1` |
 | `npm run pack:win` | 构建 Windows 客户端 ZIP，输出到 `release/0.3.0/` |
 | `npm run pack:server` | 将已构建页面、后端和运行依赖打包到 `release/0.3.0/server/` |
+| `npm run pack:mac` | 在 Mac 上构建 Intel 与 Apple Silicon 客户端 DMG / ZIP |
 | `npm test` | 配置、初始化、MySQL 接口、用户隔离及四象限测试，需可用的测试数据库 |
-| `npm run test:ui` | Playwright 界面回归，需本机 Chrome 和默认开发端口 |
+| `npm run test:ui` | Playwright 界面回归，需本机 Chrome；可用 `SHIGUANG_UI_URL` 指向已有开发预览 |
+| `node tests/mobile-smoke.mjs` | 先执行 `npm run build`；Chrome 触控尺寸回归，使用构建页面、独立本机服务和临时账号 |
+| `node tests/mobile-smoke.mjs --webkit` | WebKit 引擎回归，先运行 `npx playwright install webkit` |
 
 图标源文件为 `public/icon.png.base64`，构建和开发启动时自动生成 `public/icon.png`。
 
