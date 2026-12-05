@@ -112,7 +112,7 @@ test('后端 MySQL 集成与用户隔离', { timeout: 120000 }, async (t) => {
     await anonymous.request('DELETE', '/api/tasks/1', undefined, 401);
     await anonymous.request('GET', '/api/not-found', undefined, 404);
     await anonymous.request('GET', '/API/not-found', undefined, 404);
-    await assert.rejects(startServer({ port: 0, host: '0.0.0.0' }), /127\.0\.0\.1/);
+    await assert.rejects(startServer({ port: 0, host: '0.0.0.0' }), /allowedHosts/);
     await assert.rejects(startServer({ port: -1 }), /端口/);
   });
 
