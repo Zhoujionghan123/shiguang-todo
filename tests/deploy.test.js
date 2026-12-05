@@ -12,7 +12,15 @@ import { createDatabasePool, DATABASE_NAME } from '../server/db.js';
 const example = {
   mysql: { host: '127.0.0.1', port: 3306, database: 'shiguang_todo', user: 'root', password: '' },
   port: 3001,
+  network: { host: '127.0.0.1', allowedHosts: [], trustProxy: false, tls: null },
 };
+
+test('示例配置与默认配置一致，旧配置缺少 network 时按仅本机处理', async () => {
+  const file = JSON.parse(await fs.readFile(new URL('../server-config.example.json', import.meta.url), 'utf8'));
+  assert.deepEqual(validateServerConfig(file), example);
+  const { network, ...legacy } = example;
+  assert.deepEqual(validateServerConfig(legacy).network, network);
+});
 
 test('部署配置：严格端口和库名，密码特殊字符不被改写', () => {
   const value = { ...example, mysql: { ...example.mysql, password: '空格 # $ & \' " ` \\ 换行\n后缀' } };

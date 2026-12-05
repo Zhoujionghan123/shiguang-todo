@@ -84,7 +84,8 @@ try {
       if (output.includes(`服务已启动：http://127.0.0.1:${port}`)) { clearTimeout(timer); resolve(); }
     });
     service.once('error', error => { clearTimeout(timer); reject(error); });
-    service.once('exit', () => { clearTimeout(timer); reject(new Error('One-click deployment exited before startup')); });
+    service.stderr.on('data', data => output += data);
+    service.once('exit', () => { clearTimeout(timer); reject(new Error(`One-click deployment exited before startup\n${output}`)); });
   });
   const health = await (await fetch(`http://127.0.0.1:${port}/api/health`)).json();
   assert.deepEqual(health, { ok: true, service: 'shiguang-todo', apiVersion: 1 });

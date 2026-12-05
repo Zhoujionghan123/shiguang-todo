@@ -223,6 +223,10 @@ function Set-InteractiveConfig {
         }
         port = $servicePort
     }
+    # Remote-access settings are edited by hand; carry them over unchanged.
+    if ($null -ne $defaults.PSObject.Properties['network']) {
+        $candidate | Add-Member -NotePropertyName network -NotePropertyValue $defaults.network
+    }
     Assert-Config -Config $candidate
     $candidate.mysql.port = Convert-ValidPort -Value $candidate.mysql.port -Label 'MySQL 端口'
     $candidate.port = Convert-ValidPort -Value $candidate.port -Label '服务端口'
@@ -272,16 +276,39 @@ function Assert-ServerConfig {
 }
 
 function Test-CompatibleRunningService {
-    param([int]$Port)
+    param($Config)
+    $Port = [int]$Config.port
+    $network = $null
+    if ($null -ne $Config.PSObject.Properties['network']) { $network = $Config.network }
+    $secure = $null -ne $network -and $null -ne $network.PSObject.Properties['tls'] -and $null -ne $network.tls
+    $scheme = if ($secure) { 'https' } else { 'http' }
+    $probeHost = '127.0.0.1'
+    $boundAddress = $null
+    if ($null -ne $network -and $null -ne $network.PSObject.Properties['host'] -and $network.host -is [string] -and
+        [System.Net.IPAddress]::TryParse($network.host, [ref]$boundAddress) -and
+        -not $boundAddress.Equals([System.Net.IPAddress]::Any) -and
+        -not $boundAddress.Equals([System.Net.IPAddress]::IPv6Any)) {
+        $probeHost = $boundAddress.ToString()
+        if ($boundAddress.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6) { $probeHost = '[' + $probeHost + ']' }
+    }
     $responded = $false
     $response = $null
     $reader = $null
     try {
-        $request = [System.Net.HttpWebRequest]::Create(('http://127.0.0.1:{0}/api/health' -f $Port))
+        if ($secure) {
+            [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
+        }
+        $request = [System.Net.HttpWebRequest]::Create(('{0}://{1}:{2}/api/health' -f $scheme, $probeHost, $Port))
         $request.Proxy = $null
         $request.AllowAutoRedirect = $false
         $request.Timeout = 2000
         $request.ReadWriteTimeout = 2000
+        # Loopback Host is always accepted by the service, whatever allowedHosts contains.
+        $request.Host = '127.0.0.1:' + $Port
+        if ($secure) {
+            # Local health probe only: the certificate is issued for the public name, not this address.
+            $request.ServerCertificateValidationCallback = { $true }
+        }
         $response = $request.GetResponse()
         $responded = $true
         $reader = New-Object System.IO.StreamReader($response.GetResponseStream(), [System.Text.Encoding]::UTF8)
@@ -292,7 +319,7 @@ function Test-CompatibleRunningService {
             if ($health.ok -is [bool] -and $health.ok -eq $true -and
                 $health.service -is [string] -and $health.service -ceq 'shiguang-todo' -and
                 ($health.apiVersion -is [int] -or $health.apiVersion -is [long]) -and $health.apiVersion -eq 1) {
-                Write-Host ('兼容的拾光服务已在 http://127.0.0.1:{0} 运行；未初始化数据库，未停止或重启进程。' -f $Port)
+                Write-Host ('兼容的拾光服务已在 {0}://{1}:{2} 运行；未初始化数据库，未停止或重启进程。' -f $scheme, $probeHost, $Port)
                 return $true
             }
         }
@@ -309,7 +336,8 @@ function Test-CompatibleRunningService {
         $occupied = @($listeners | Where-Object {
             $_.Port -eq $Port -and ($_.Address.Equals([System.Net.IPAddress]::Loopback) -or
                 $_.Address.Equals([System.Net.IPAddress]::Any) -or
-                $_.Address.Equals([System.Net.IPAddress]::IPv6Any))
+                $_.Address.Equals([System.Net.IPAddress]::IPv6Any) -or
+                ($null -ne $boundAddress -and $_.Address.Equals($boundAddress)))
         }).Count -gt 0
     }
     catch {
@@ -351,7 +379,7 @@ try {
         }
         Assert-ServerConfig
         $config = Get-EffectiveConfig
-        if ($InitializeOnly -or -not (Test-CompatibleRunningService -Port ([int]$config.port))) {
+        if ($InitializeOnly -or -not (Test-CompatibleRunningService -Config $config)) {
             Write-Host '初始化数据库：仅幂等创建缺失数据库和表，保留已有数据；不会安装 MySQL 或修改账号权限。'
             $initialized = Invoke-NodeCaptured -Arguments @($script:InitPath)
             if ($initialized.ExitCode -ne 0) {
@@ -360,7 +388,7 @@ try {
             Write-Host '数据库初始化成功，已有数据保留。'
             if (-not $InitializeOnly) {
                 # Recheck after initialization to avoid launching over another process.
-                if (-not (Test-CompatibleRunningService -Port ([int]$config.port))) {
+                if (-not (Test-CompatibleRunningService -Config $config)) {
                     Write-Host '正在前台启动本机服务。请保持窗口开启，按 Ctrl+C 停止本窗口启动的服务。'
                     & $script:NodeExecutable $script:ServerPath
                     $exitCode = $LASTEXITCODE
