@@ -2,7 +2,7 @@
 
 适用版本：0.3.0。本文以 Linux 服务器为主，补充 Windows 本机部署步骤。
 
-> 当前支持服务器本机访问，以及电脑通过 SSH 隧道访问；不支持直接使用服务器 IP、域名或 iPhone/iPad 连接。不要开放 3001、3306 端口，也不要通过改写 Host 或关闭来源校验绕过限制。
+> 默认配置只在服务器本机发布应用端口，电脑通过 SSH 隧道访问。需要局域网 HTTP、HTTPS 或反向代理直接访问时，按 [远程访问指南](remote-access.md) 配置 `APP_BIND`、`ALLOWED_HOSTS`、`TRUST_PROXY` 或 HTTPS 叠加文件。任何情况下都不要开放 3306 端口，也不要关闭 Host 与来源校验。
 >
 > 截至 2026-12-04，GitHub main 缺少 Docker 构建必需的 `package-lock.json`。在锁文件补齐前，请使用下文的完整本地源码上传方案，不要直接克隆后构建。本指南已核对项目配置，但尚未完成真实 Docker 引擎上的部署验收。
 
@@ -12,7 +12,7 @@
 
 | 服务 | 用途 | 数据与端口 |
 | --- | --- | --- |
-| `app` | 网页与 API，本地构建镜像 `shiguang-todo:0.3.0` | 宿主机 `127.0.0.1:3001` |
+| `app` | 网页与 API，本地构建镜像 `shiguang-todo:0.3.0` | 默认宿主机 `127.0.0.1:3001`，可按需改为局域网或 HTTPS |
 | `mysql` | MySQL 8.4 数据库 | `mysql_data` 命名卷，不发布宿主机端口 |
 
 电脑访问服务器的路径：
@@ -53,7 +53,7 @@ tar --exclude='.env' --exclude='.env.docker' --exclude='server-config.json' \
     --exclude='release' --exclude='dist' \
     -czf shiguang-todo-source.tgz \
     package.json package-lock.json index.html tsconfig.json vite.config.ts \
-    Dockerfile compose.yaml .dockerignore .env.docker.example \
+    Dockerfile compose.yaml compose.https.yaml .dockerignore .env.docker.example \
     README.md LICENSE server-config.example.json \
     启动拾光服务.cmd 一键部署拾光服务.cmd 配置MySQL.cmd 初始化数据库.cmd \
     src public docs server scripts
@@ -120,6 +120,8 @@ MYSQL_DATABASE=shiguang_todo
 MYSQL_ROOT_PASSWORD='替换为第一个随机强密码'
 MYSQL_PASSWORD='替换为第二个随机强密码'
 ```
+
+文件中其余的 `APP_BIND`、`ALLOWED_HOSTS`、`TRUST_PROXY`、`TLS_CERT_DIR` 用于远程访问，首次部署保持默认即可。
 
 | 配置项 | 含义 |
 | --- | --- |
@@ -194,7 +196,19 @@ ssh -N -L 127.0.0.1:3002:127.0.0.1:3001 \
 
 此处 `127.0.0.1` 指电脑本机，由 SSH 转发到服务器，不能直接替换成服务器 IP。服务器地址不同，客户端登录状态相互隔离。
 
-SSH 断开后电脑暂时无法访问，服务器和数据库仍运行；重新执行隧道命令即可。iPhone/iPad 没有这条电脑本机隧道，不能据此直接访问服务器。
+SSH 断开后电脑暂时无法访问，服务器和数据库仍运行；重新执行隧道命令即可。
+
+### 不使用 SSH 隧道直接连接
+
+多台电脑或 iPhone/iPad 需要直接访问时，在 `.env.docker` 中设置远程访问变量后重新执行 `up -d --wait`：
+
+| 场景 | `.env.docker` 关键配置 | 客户端地址 |
+| --- | --- | --- |
+| 可信局域网 HTTP | `APP_BIND=0.0.0.0`、`ALLOWED_HOSTS=192.168.1.20` | `http://192.168.1.20:3001` |
+| 容器原生 HTTPS | 同上并设置 `TLS_CERT_DIR`，启动时叠加 `-f compose.yaml -f compose.https.yaml` | `https://todo.example.com:3001` |
+| 宿主机 nginx / Caddy | `APP_BIND=127.0.0.1`、`ALLOWED_HOSTS=todo.example.com`、`TRUST_PROXY=uniquelocal` | `https://todo.example.com` |
+
+证书要求、权限、代理配置和排障见 [远程访问指南](remote-access.md#5-docker-部署的远程访问)。HTTP 为明文传输，只用于可信局域网；公网使用 HTTPS。
 
 ## 7. Windows 本机 Docker 部署
 
@@ -325,16 +339,22 @@ curl --fail http://127.0.0.1:3001/api/health
 | mysql / app unhealthy | 先查看状态与相应日志，检查磁盘、初始化时间、库名及密码；不要删卷重试 |
 | 修改密码后 app 连接失败 | 原卷仍使用旧库内密码；恢复正确配置或同步维护数据库账号，不能仅修改环境文件 |
 | 浏览器连接被拒绝 | 先在服务器检查健康接口，再检查 SSH 隧道、电脑本机端口与地址 |
-| 403「不允许的访问地址」 | IP、域名或 IPv6 回环 Host 不在允许列表；使用 `127.0.0.1` 与 SSH 隧道 |
+| 403「不允许的访问地址」 | 客户端使用的 IP 或域名不在 `ALLOWED_HOSTS`；补充后重新 `up -d`，或改用 `127.0.0.1` 与 SSH 隧道 |
+| 客户端提示证书不受信任 / HTTPS 握手失败 | 见 [远程访问指南](remote-access.md#连接问题)；不要关闭证书校验 |
 | 429 请求过于频繁 | 按 `Retry-After` 等待；注册和登录有频率限制，不要为部署验证反复注册 |
 | 新部署没有原来的任务 | Docker 使用独立数据库，原生 MySQL 数据未自动迁移；确认连接目标，不要误认为数据被删除 |
 
 提供排障信息时只提供脱敏后的错误、服务状态和必要日志。不要发送 `.env.docker`、`server-config.json`、完整环境变量、SQL 备份或 SSH 私钥。
 
-## 12. 公网与移动设备访问边界
+## 12. 公网与移动设备访问
 
-当前配置只将 app 发布到宿主机回环地址，数据库端口不对外开放；服务端还校验 Host 与请求来源，Cookie 未启用 Secure。把端口映射改成 `0.0.0.0` 并不能安全地完成公网部署，单纯加反向代理也不代表应用已经适配公网。
+默认配置只将 app 发布到宿主机回环地址，数据库端口不对外开放。服务端校验 Host 与请求来源，HTTPS 下会话 Cookie 自动带 `Secure` 标记。
 
-域名、HTTPS、可信代理、允许来源、Secure Cookie、网络级限流、备份运维及真实移动设备访问，需要单独完成网络访问版本与验收。本文不提供绕过现有安全边界的配置。
+- 只把 `APP_BIND` 改为 `0.0.0.0` 而不填写 `ALLOWED_HOSTS`，远程请求会被拒绝（403）；这是防 DNS 重绑定的保护，不要绕过。
+- 公网访问使用 HTTPS（容器原生或反向代理），并在云服务器安全组中只开放应用或代理端口。
+- 注册不需要邀请码，暴露到公网后任何人都能注册账号；不需要时只在局域网、VPN 或 SSH 隧道中使用。
+- iPhone/iPad 在 Safari 打开同一地址即可使用响应式网页；自签名证书需在设备上安装并开启完全信任。
+
+完整说明见 [远程访问指南](remote-access.md)。本指南的远程访问配置已通过自动化测试，尚未在真实 Docker 引擎和公网环境中完成验收。
 
 返回 [项目 README](../README.md)。
