@@ -99,7 +99,7 @@ export default function App() {
       if (request === sessionRequest.current) { applyIdentity(result.user); setBooting(false) }
     } catch (err) {
       if (request !== sessionRequest.current) return
-      if (!(err instanceof ApiError && err.status === 401)) setAuthError('暂时无法连接本机服务，请确认 MySQL 和应用服务已启动。')
+      if (!(err instanceof ApiError && err.status === 401)) setAuthError('暂时无法连接服务端，请确认服务与 MySQL 已启动，并检查网络连接。')
       setBooting(false)
     }
   }, [applyIdentity])
@@ -290,7 +290,7 @@ export default function App() {
     {editor && <TaskEditor task={editor.task} groups={groups} defaultGroup={activeGroup} defaultDate={editor.date} preset={editor.preset} onSave={saveTask} onClose={() => setEditor(current => current === editor ? null : current)} onDelete={editor.task ? () => { setConfirm({ type: 'task', id: editor.task!.id, name: editor.task!.title }); setEditor(null) } : undefined} />}
     {groupEditor && <GroupEditor group={groupEditor.group} onSave={saveGroup} onClose={() => setGroupEditor(current => current === groupEditor ? null : current)} />}
     {confirm && <Modal title={confirm.type === 'task' ? '删除这条待办？' : '删除这个分组？'} onClose={() => { if (!deleting) setConfirm(null) }}><p className="confirm-copy">{confirm.name}</p><p className="confirm-note">{confirm.type === 'group' ? '分组内的待办不会删除，将移到「未分组」。' : '删除后无法恢复，请确认这件事已经不再需要。'}</p><footer className="modal-footer"><div className="footer-actions"><button className="secondary-button" disabled={deleting} onClick={() => setConfirm(null)}>保留</button><button className="danger-button" disabled={deleting} onClick={deleteItem}>{deleting ? '正在删除…' : '确认删除'}</button></div></footer></Modal>}
-    {help && <Modal title="让记录，再轻松一点" subtitle="拾光待办 · 要事第一" onClose={() => setHelp(false)}><div className="help-shortcuts"><p><span>新建待办</span><kbd>Ctrl / ⌘ + N</kbd></p><p><span>搜索待办</span><kbd>Ctrl / ⌘ + K</kbd></p><p><span>桌面全局唤起并记录</span><kbd>Ctrl / ⌘ + Shift + Space</kbd></p><p><span>关闭弹窗</span><kbd>Esc</kbd></p></div><div className="help-content"><h3>用自然的方式记录</h3><p>在快捷输入框输入「明天 提交方案」，按 Enter 即可自动设置明天为截止日期。也支持「今天」和「后天」。</p><h3>四象限如何自动划分？</h3><p>「重要事项」开关决定重要性；高优先级，或在未来 2 天内到期（包含逾期）的待办视为紧急。已完成事项不参与划分。</p><h3>关于数据与多端</h3><p>数据由独立服务端保存在 MySQL，各账户单独记录。先启动服务端，再打开客户端；可从托盘菜单或右上角的服务器设置更改连接地址。当前服务仅开放本机连接，公网部署尚未启用。全局快捷键仅在客户端运行时可用。</p></div><button className="primary-button help-done" onClick={() => setHelp(false)}>开始从容的一天</button></Modal>}
+    {help && <Modal title="让记录，再轻松一点" subtitle="拾光待办 · 要事第一" onClose={() => setHelp(false)}><div className="help-shortcuts"><p><span>新建待办</span><kbd>Ctrl / ⌘ + N</kbd></p><p><span>搜索待办</span><kbd>Ctrl / ⌘ + K</kbd></p><p><span>桌面全局唤起并记录</span><kbd>Ctrl / ⌘ + Shift + Space</kbd></p><p><span>关闭弹窗</span><kbd>Esc</kbd></p></div><div className="help-content"><h3>用自然的方式记录</h3><p>在快捷输入框输入「明天 提交方案」，按 Enter 即可自动设置明天为截止日期。也支持「今天」和「后天」。</p><h3>四象限如何自动划分？</h3><p>「重要事项」开关决定重要性；高优先级，或在未来 2 天内到期（包含逾期）的待办视为紧急。已完成事项不参与划分。</p><h3>关于数据与多端</h3><p>数据由独立服务端保存在 MySQL，各账户单独记录。先启动服务端，再打开客户端；可从托盘菜单或右上角的服务器设置更改连接地址。服务端默认只接受本机连接；按部署文档配置后，也可通过局域网 HTTP 或 HTTPS 远程连接。全局快捷键仅在客户端运行时可用。</p></div><button className="primary-button help-done" onClick={() => setHelp(false)}>开始从容的一天</button></Modal>}
     {toast && <div className={`toast ${toast.error ? 'error' : ''}`} role="status">{toast.error ? <CircleHelp size={17} /> : <Check size={17} />}<span>{toast.text}</span><button className="icon-button" aria-label="关闭提示" onClick={() => setToast(null)}><X size={14} /></button></div>}
   </div>
 }
