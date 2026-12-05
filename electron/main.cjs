@@ -3,7 +3,7 @@ const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
 const { createHash } = require('node:crypto')
-const { normalizeServerURL } = require('./connection.cjs')
+const { normalizeServerURL, connectionFailureMessage } = require('./connection.cjs')
 const connectionPage = pathToFileURL(path.join(__dirname, 'connection.html')).href
 
 const WIDGET_MIN_WIDTH = 360
@@ -272,7 +272,10 @@ function registerDesktopIPC() {
         response = await net.fetch(`${serverURL}/api/health`, {
           redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(5000),
         })
-      } catch { throw new Error('无法连接服务器，请先启动服务并检查地址') }
+      } catch (error) { throw new Error(connectionFailureMessage(error)) }
+      if (response.status === 403) {
+        throw new Error('服务端拒绝了此访问地址：请把该域名或 IP 加入服务端 allowedHosts（Docker 为 ALLOWED_HOSTS）')
+      }
       const health = await response.json().catch(() => null)
       if (!response.ok || health?.ok !== true || health.service !== 'shiguang-todo' || health.apiVersion !== 1) {
         throw new Error('此地址不是兼容的拾光服务端，请检查服务版本')

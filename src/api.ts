@@ -23,7 +23,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     ...options,
     headers: { 'Content-Type': 'application/json', ...options.headers },
   })
-  const body = await response.json().catch(() => ({ message: '服务暂时不可用，请检查本机服务是否已启动' }))
+  const body = await response.json().catch(() => ({ message: '服务暂时不可用，请检查服务端是否已启动及网络连接' }))
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith('/auth/') && version === sessionVersion) window.dispatchEvent(new Event('session-expired'))
     throw new ApiError(body.message || '操作未完成，请稍后重试', response.status)
