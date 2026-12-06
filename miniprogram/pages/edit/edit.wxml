@@ -1,0 +1,46 @@
+<view class="container">
+  <view class="card">
+    <text class="label first">待办内容</text>
+    <input class="input" value="{{title}}" data-field="title" bindinput="onInput" placeholder="接下来，你想完成什么？" maxlength="200" focus="{{!id}}" />
+    <text class="label">备注（选填）</text>
+    <textarea class="textarea" value="{{notes}}" data-field="notes" bindinput="onInput" placeholder="补充想法、步骤或其他细节…" maxlength="5000" />
+
+    <text class="label">所属分组</text>
+    <picker range="{{groupNames}}" value="{{groupIndex}}" data-field="groupIndex" bindchange="onPicker"><view class="picker">{{groupNames[groupIndex]}}</view></picker>
+    <text class="label">优先级</text>
+    <picker range="{{priorityNames}}" value="{{priorityIndex}}" data-field="priorityIndex" bindchange="onPicker"><view class="picker">{{priorityNames[priorityIndex]}}</view></picker>
+
+    <view class="dates">
+      <view class="date">
+        <text class="label">开始日期</text>
+        <picker mode="date" value="{{startDate}}" data-field="startDate" bindchange="onDate"><view class="picker">{{startDate || '未设置'}}</view></picker>
+        <text class="clear" wx:if="{{startDate}}" data-field="startDate" bindtap="clearDate">清除</text>
+      </view>
+      <view class="date">
+        <text class="label">截止日期</text>
+        <picker mode="date" value="{{dueDate}}" data-field="dueDate" bindchange="onDate"><view class="picker">{{dueDate || '未设置'}}</view></picker>
+        <text class="clear" wx:if="{{dueDate}}" data-field="dueDate" bindtap="clearDate">清除</text>
+      </view>
+    </view>
+    <view class="shortcuts">
+      <text class="shortcut-label">截止于</text>
+      <text wx:for="{{shortcuts}}" wx:key="name" class="shortcut {{dueDate === item.date ? 'selected' : ''}}" data-date="{{item.date}}" bindtap="pickDue">{{item.name}}</text>
+    </view>
+
+    <view class="row between switch-row">
+      <view><view>这是一件重要的事</view><view class="subtitle">与长期目标相关，值得投入时间</view></view>
+      <switch checked="{{important}}" color="#3d5aa8" bindchange="onImportant" />
+    </view>
+    <view class="row between switch-row" wx:if="{{id}}">
+      <view>已完成</view>
+      <switch checked="{{completed}}" color="#3d5aa8" bindchange="onCompleted" />
+    </view>
+    <view class="subtitle">高优先级，或在未来 2 天内到期的待办，会被自动标记为紧急。</view>
+    <view class="error" wx:if="{{error}}">{{error}}</view>
+  </view>
+
+  <block wx:if="{{!loadFailed}}">
+    <button class="btn btn-primary" disabled="{{busy}}" loading="{{busy}}" bindtap="save">{{id ? '保存修改' : '添加待办'}}</button>
+    <button class="btn btn-danger" wx:if="{{id}}" disabled="{{busy}}" bindtap="remove">删除待办</button>
+  </block>
+</view>

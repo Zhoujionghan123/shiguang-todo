@@ -1,0 +1,78 @@
+<template name="task">
+  <view class="task {{completed ? 'done' : ''}}">
+    <view class="check {{completed ? 'checked' : ''}}" data-id="{{id}}" catchtap="toggle">{{completed ? '✓' : ''}}</view>
+    <view class="task-body" data-id="{{id}}" bindtap="open">
+      <view class="task-title">{{title}}</view>
+      <view class="task-meta">
+        <text class="tag {{overdue ? 'tag-red' : ''}}">{{dueText}}</text>
+        <text class="tag tag-red" wx:if="{{priority === 'high'}}">高优先级</text>
+        <text class="tag tag-blue" wx:if="{{important}}">重要</text>
+        <text class="tag" wx:if="{{groupName}}"><text class="dot small" style="background: {{groupColor}}"></text>{{groupName}}</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<view class="container">
+  <view class="summary card">
+    <view>
+      <view class="title">{{groupName || '我的待办'}}</view>
+      <view class="subtitle">今天还有 {{todayCount}} 件待完成 · 今日完成度 {{progress}}%</view>
+    </view>
+    <view class="clear" wx:if="{{groupName}}" bindtap="clearGroup">全部分组</view>
+  </view>
+
+  <view class="quick card">
+    <input class="input quick-input" value="{{quick}}" placeholder="记一件小事，可用“明天 买菜”" maxlength="200" confirm-type="done" bindinput="onQuick" bindconfirm="add" />
+    <button class="add" size="mini" disabled="{{adding || !quick}}" bindtap="add">添加</button>
+    <view class="more" bindtap="create">详细</view>
+  </view>
+
+  <scroll-view class="views" scroll-x enable-flex>
+    <view wx:for="{{views}}" wx:key="id" class="view-tab {{view === item.id ? 'active' : ''}}" data-view="{{item.id}}" bindtap="switchView">{{item.label}}</view>
+  </scroll-view>
+
+  <view class="error" wx:if="{{error}}">{{error}}</view>
+  <view class="empty" wx:elif="{{loading}}">正在加载…</view>
+
+  <block wx:elif="{{view === 'all' || view === 'today'}}">
+    <view class="empty" wx:if="{{!sections.length}}">{{view === 'today' ? '今天没有待办，给自己留点空白。' : '还没有待办，先记下一件小事吧。'}}</view>
+    <view wx:for="{{sections}}" wx:key="key" wx:for-item="section" class="section">
+      <view class="section-label {{section.key === 'overdue' ? 'overdue' : ''}}">{{section.label}} · {{section.items.length}}</view>
+      <view class="card list"><template wx:for="{{section.items}}" wx:key="id" is="task" data="{{...item}}" /></view>
+    </view>
+  </block>
+
+  <block wx:elif="{{view === 'quadrants'}}">
+    <view wx:for="{{quadrants}}" wx:key="index" wx:for-item="quad" class="card quad quad-{{quad.color}}">
+      <view class="row between"><text class="quad-title">{{quad.title}}</text><text class="quad-action">{{quad.action}} · {{quad.items.length}}</text></view>
+      <view class="quad-empty" wx:if="{{!quad.items.length}}">暂无待办</view>
+      <template wx:for="{{quad.items}}" wx:key="id" is="task" data="{{...item}}" />
+    </view>
+  </block>
+
+  <block wx:elif="{{view === 'calendar'}}">
+    <view class="card">
+      <view class="row between month">
+        <text class="month-step" data-step="-1" bindtap="shiftMonth">‹</text>
+        <text class="month-title">{{year}}年 {{month + 1}}月</text>
+        <text class="month-step" data-step="1" bindtap="shiftMonth">›</text>
+      </view>
+      <view class="grid">
+        <text wx:for="{{weekdays}}" wx:key="*this" class="weekday">{{item}}</text>
+        <view wx:for="{{cells}}" wx:key="date" class="cell {{item.muted ? 'muted' : ''}} {{item.today ? 'today' : ''}} {{item.date === selected ? 'selected' : ''}}" data-date="{{item.date}}" bindtap="pickDay">
+          <text>{{item.day}}</text>
+          <text class="count" wx:if="{{item.count}}">{{item.count}}</text>
+        </view>
+      </view>
+    </view>
+    <view class="section-label">{{selected}} 截止 · {{dayItems.length}}</view>
+    <view class="empty" wx:if="{{!dayItems.length}}">这一天没有截止的待办。</view>
+    <view class="card list" wx:else><template wx:for="{{dayItems}}" wx:key="id" is="task" data="{{...item}}" /></view>
+  </block>
+
+  <block wx:else>
+    <view class="empty" wx:if="{{!completed.length}}">完成的待办会出现在这里。</view>
+    <view class="card list" wx:else><template wx:for="{{completed}}" wx:key="id" is="task" data="{{...item}}" /></view>
+  </block>
+</view>

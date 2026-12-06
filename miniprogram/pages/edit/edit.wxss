@@ -1,0 +1,10 @@
+.label.first { margin-top: 0; }
+.dates { display: flex; }
+.date { flex: 1; position: relative; }
+.date + .date { margin-left: 20rpx; }
+.clear { position: absolute; right: 0; top: 24rpx; font-size: 24rpx; color: var(--accent); }
+.shortcuts { display: flex; align-items: center; flex-wrap: wrap; margin-top: 20rpx; }
+.shortcut-label { color: var(--muted); font-size: 24rpx; margin-right: 12rpx; }
+.shortcut { font-size: 24rpx; padding: 6rpx 20rpx; border-radius: 999rpx; background: #f3f1ec; margin: 6rpx 12rpx 6rpx 0; }
+.shortcut.selected { background: var(--accent); color: #fff; }
+.switch-row { padding: 24rpx 0 8rpx; }
