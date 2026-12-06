@@ -2,12 +2,13 @@
 
 一款围绕「要事第一」设计的轻量 Windows 桌面待办工具。支持个人账号、任务分组、优先级、重要性、截止日期、四象限、日历与甘特图，以及可置顶的桌面挂件、快捷录入和系统托盘。
 
-当前版本：**0.3.0**。Windows 客户端可用，macOS 已提供 Intel / Apple Silicon 构建入口，尚待真机验收。网页支持 iPhone / iPad 响应式布局。服务端可在本机或 Docker 中运行，默认只接受本机连接，可按需开启局域网 HTTP 或 HTTPS 远程访问。不包含原生 iOS App 和微信小程序。
+当前版本：**0.3.0**。Windows 客户端可用，macOS 已提供 Intel / Apple Silicon 构建入口，尚待真机验收。网页支持 iPhone / iPad 响应式布局。新增 Android / iOS App 工程（Capacitor）和微信小程序，均连接 HTTPS 服务端，尚未在真机上验收。服务端可在本机或 Docker 中运行，默认只接受本机连接，可按需开启局域网 HTTP 或 HTTPS 远程访问。
 
 ## 部署指南
 
 - [Docker 完整部署文档](docs/docker-deployment.md)：服务器或本机 Docker 部署，包含源码准备、密码配置、启动验证、SSH 隧道连接、备份恢复、更新和排障。
 - [远程访问指南](docs/remote-access.md)：让其他电脑、iPhone/iPad 通过局域网 HTTP、服务端原生 HTTPS 或 nginx / Caddy 反向代理连接，原生与 Docker 部署均适用。
+- [移动端与微信小程序指南](docs/mobile-and-miniprogram.md)：服务端微信登录配置、小程序导入与合法域名、Android APK 构建和 iOS Xcode 工程。
 
 默认只能在服务器本机或通过 SSH 隧道访问。直接通过 IP 或域名访问时，需要在服务端配置允许的地址；公网必须使用 HTTPS。GitHub 源码若缺少 `package-lock.json`，请按文档上传完整本地源码后再构建。
 
@@ -93,13 +94,16 @@ server/                      Express API、MySQL、账号与会话
   schema.sql                 用户、分组、任务、会话表结构
   init-db.js                 幂等数据库初始化入口
 electron/                    Electron 客户端、挂件、托盘、连接设置
-scripts/                     Windows 部署与服务端打包脚本
+android/ / ios/              Capacitor 生成的 Android 与 iOS 原生工程
+capacitor.config.json        App 标识、名称与网页资源目录
+miniprogram/                 原生微信小程序（页面、请求与任务逻辑）
+scripts/                     Windows 部署、服务端打包与 Android 构建脚本
 Dockerfile / compose.yaml    Docker 镜像与 MySQL 容器部署
 compose.https.yaml           Docker 容器原生 HTTPS 叠加配置
 .env.docker.example          Docker 专用配置模板（密码留空）
 tests/                       接口、UI、桌面及部署回归测试
 public/                      图标等静态资源
-docs/                        Docker 部署、远程访问文档与截图
+docs/                        Docker、远程访问、移动端文档与截图
 server-config.example.json   不含真实密码的配置模板
 ```
 
@@ -151,6 +155,19 @@ npm run pack:mac:arm64  # Apple Silicon
 
 服务端开启局域网或 HTTPS 访问后，iPhone/iPad 在 Safari 中打开同一服务器地址即可使用，见 [远程访问指南](docs/remote-access.md#iphone--ipad-与其他浏览器)。响应式布局已通过触控尺寸自动化回归，尚未在真机上验收。
 
+## Android / iOS App 与微信小程序
+
+Android 和 iOS App 用 Capacitor 打包同一套网页界面，首次打开填写服务器 HTTPS 地址即可登录。微信小程序为原生实现，提供待办列表、今日、四象限、日历、已完成、分组管理和任务编辑；首次用账号密码登录或注册时可顺带绑定当前微信，之后打开小程序自动登录。三者都只连接服务端，不保存数据库配置，账号与数据和桌面端互通。
+
+```powershell
+npm run android:debug   # 需要 Node.js 24+、JDK 21 和 Android SDK 37，输出调试 APK
+npm run ios:open        # 仅在 Mac 上执行，同步工程后用 Xcode 构建
+```
+
+小程序用微信开发者工具导入 `miniprogram/` 目录，并填写 AppID、服务器地址和 request 合法域名。微信登录需要在服务端配置小程序 AppID 和 AppSecret，AppSecret 只保存在服务器上。详细步骤与已知限制见 [移动端与微信小程序指南](docs/mobile-and-miniprogram.md)。
+
+目前 Android APK 已能在 Windows 上构建，但尚未在模拟器或真机上运行；iOS 工程尚未在 Mac 上构建；小程序已通过逻辑测试和真实服务端联调，尚未在微信开发者工具中运行。App 图标仍为默认资源，小程序暂不提供甘特图。
+
 ## Docker 部署（0.3.0）
 
 首次部署请先阅读 [Docker 完整部署文档](docs/docker-deployment.md)，确认源码包含匹配的 `package-lock.json`。默认只在宿主机本机发布端口，远程服务器可通过 SSH 隧道连接；需要直接访问时按 [远程访问指南](docs/remote-access.md#5-docker-部署的远程访问) 配置，不要开放数据库端口。
@@ -190,6 +207,9 @@ docker compose --env-file .env.docker up -d --build --wait
 | `npm run pack:win` | 构建 Windows 客户端 ZIP，输出到 `release/0.3.0/` |
 | `npm run pack:server` | 将已构建页面、后端和运行依赖打包到 `release/0.3.0/server/` |
 | `npm run pack:mac` | 在 Mac 上构建 Intel 与 Apple Silicon 客户端 DMG / ZIP |
+| `npm run android:debug` | 构建网页并同步到 Android 工程，生成调试 APK；`android:release` 生成未签名的 release 包 |
+| `npm run ios:open` | 在 Mac 上同步 iOS 工程并打开 Xcode |
+| `npm run cap:sync` | 构建网页并同步到 Android 与 iOS 工程 |
 | `npm test` | 配置、初始化、MySQL 接口、用户隔离及四象限测试，需可用的测试数据库 |
 | `npm run test:ui` | Playwright 界面回归，需本机 Chrome；可用 `SHIGUANG_UI_URL` 指向已有开发预览 |
 | `node tests/mobile-smoke.mjs` | 先执行 `npm run build`；Chrome 触控尺寸回归，使用构建页面、独立本机服务和临时账号 |
@@ -203,6 +223,6 @@ docker compose --env-file .env.docker up -d --build --wait
 
 ## 安全与许可
 
-账号密码使用 SHA-256 预处理与 bcrypt 哈希，会话令牌通过 HttpOnly Cookie 保存，有效期 7 天，HTTPS 下自动启用 Secure；后端校验数据归属、访问地址、请求来源与输入。**公网访问只使用 HTTPS，不要开放数据库端口，也不要关闭访问地址校验。**
+账号密码使用 SHA-256 预处理与 bcrypt 哈希，会话令牌通过 HttpOnly Cookie 保存，有效期 7 天，HTTPS 下自动启用 Secure。App 和小程序改用 Bearer 令牌，响应中不写 Cookie；跨域只允许 App 内置来源，且不携带凭据。数据库只保存令牌哈希；微信登录只记录 openid，AppSecret 仅保存在服务端配置中。后端校验数据归属、访问地址、请求来源与输入。**公网访问只使用 HTTPS，不要开放数据库端口，也不要关闭访问地址校验。**
 
 本项目使用 [Apache License 2.0](LICENSE)。第三方依赖保留各自许可证；欢迎提交问题反馈与改进。
