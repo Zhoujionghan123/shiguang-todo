@@ -1,0 +1,17 @@
+.hero { padding: 48rpx 8rpx 36rpx; }
+.brand { font-size: 40rpx; font-weight: 600; display: flex; align-items: center; }
+.brand-mark { display: inline-flex; width: 56rpx; height: 56rpx; border-radius: 16rpx; background: var(--accent); color: #fff; align-items: center; justify-content: center; margin-right: 16rpx; font-size: 32rpx; }
+.brand-suffix { color: var(--accent); margin-left: 4rpx; }
+.hero-title { font-size: 44rpx; font-weight: 600; margin-top: 40rpx; line-height: 1.4; }
+.wechat { background: #3f9e5f; margin-top: 0; }
+.hint { color: var(--muted); font-size: 24rpx; margin-top: 16rpx; text-align: center; }
+.hint.notice { color: var(--accent); line-height: 1.6; }
+.bind-option { display: flex; align-items: center; margin-top: 28rpx; font-size: 26rpx; color: var(--ink); }
+.check { width: 36rpx; height: 36rpx; border: 2rpx solid #c9c4ba; border-radius: 10rpx; margin-right: 16rpx; display: flex; align-items: center; justify-content: center; font-size: 24rpx; color: #fff; }
+.check.checked { background: var(--accent); border-color: var(--accent); }
+.tabs { display: flex; background: #f3f1ec; border-radius: 999rpx; padding: 6rpx; }
+.tab { flex: 1; text-align: center; padding: 14rpx 0; border-radius: 999rpx; color: var(--muted); font-size: 28rpx; }
+.tab.active { background: #fff; color: var(--ink); font-weight: 600; }
+.password { position: relative; }
+.grow { flex: 1; padding-right: 100rpx; }
+.eye { position: absolute; right: 24rpx; color: var(--accent); font-size: 26rpx; z-index: 2; }

@@ -1,0 +1,40 @@
+<view class="container">
+  <view class="card profile" wx:if="{{user}}">
+    <view class="avatar">{{user.name[0]}}</view>
+    <view>
+      <view class="title">{{user.name}}</view>
+      <view class="subtitle">{{user.email}}</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="row between item">
+      <text>微信登录</text>
+      <text class="state">{{!wechat.available ? '服务器未启用' : wechat.bound ? '已绑定' : '未绑定'}}</text>
+    </view>
+    <view class="subtitle" wx:if="{{wechat.available}}">{{wechat.bound ? '打开小程序时会通过微信自动登录。' : '绑定当前微信后，下次打开小程序即可免登录。'}}</view>
+    <block wx:if="{{wechat.available && !bindTicket}}">
+      <button class="btn btn-plain" wx:if="{{!wechat.bound}}" disabled="{{busy}}" bindtap="bind">绑定当前微信</button>
+      <button class="btn btn-danger" wx:else bindtap="unbind">解除微信绑定</button>
+    </block>
+    <block wx:if="{{bindTicket}}">
+      <text class="label">请输入当前账户密码以确认绑定</text>
+      <input class="input" password value="{{password}}" placeholder="登录密码" maxlength="128" focus bindinput="onPassword" bindconfirm="confirmBind" />
+      <view class="row actions">
+        <button class="btn btn-plain half" bindtap="cancelBind">取消</button>
+        <button class="btn btn-primary half" disabled="{{busy || !password}}" loading="{{busy}}" bindtap="confirmBind">确认绑定</button>
+      </view>
+    </block>
+    <view class="error" wx:if="{{error}}">{{error}}</view>
+  </view>
+
+  <view class="card">
+    <view class="row between item">
+      <text>服务器</text>
+      <text class="state server">{{server}}</text>
+    </view>
+    <view class="subtitle">服务器地址在 miniprogram/config.js 中配置，数据保存在你自己的服务器上。</view>
+  </view>
+
+  <button class="btn btn-danger" bindtap="logout">退出登录</button>
+</view>

@@ -1,0 +1,40 @@
+<view class="container login">
+  <view class="hero">
+    <view class="brand"><text class="brand-mark">✓</text>拾光<text class="brand-suffix">待办</text></view>
+    <view class="hero-title">每一份重要，都值得被好好安排。</view>
+    <view class="subtitle">收集生活的琐碎，理清工作的轻重。</view>
+  </view>
+
+  <view class="card">
+    <button class="btn btn-primary wechat" disabled="{{busy || !wechatAvailable}}" bindtap="wechatLogin">微信一键登录</button>
+    <view class="hint" wx:if="{{!wechatAvailable}}">服务器尚未配置微信登录，请使用账户密码登录。</view>
+    <view class="hint notice" wx:elif="{{wechatHint}}">{{wechatHint}}</view>
+    <view class="hint" wx:else>已绑定微信的账户可直接进入</view>
+  </view>
+
+  <view class="card">
+    <view class="tabs">
+      <view class="tab {{!register ? 'active' : ''}}" data-register="{{false}}" bindtap="setMode">登录账户</view>
+      <view class="tab {{register ? 'active' : ''}}" data-register="{{true}}" bindtap="setMode">注册账户</view>
+    </view>
+    <form bindsubmit="submit">
+      <block wx:if="{{register}}">
+        <text class="label">你的称呼</text>
+        <input class="input" name="name" placeholder="怎么称呼你？" maxlength="40" />
+      </block>
+      <text class="label">邮箱地址</text>
+      <input class="input" name="email" type="text" placeholder="you@example.com" maxlength="254" />
+      <text class="label">登录密码</text>
+      <view class="row password">
+        <input class="input grow" name="password" password="{{!showPassword}}" placeholder="{{register ? '设置密码，至少 8 位' : '请输入你的密码'}}" maxlength="128" />
+        <text class="eye" bindtap="togglePassword">{{showPassword ? '隐藏' : '显示'}}</text>
+      </view>
+      <view class="bind-option" wx:if="{{wechatAvailable}}" aria-role="checkbox" aria-checked="{{bindWechat}}" bindtap="toggleBind">
+        <view class="check {{bindWechat ? 'checked' : ''}}">{{bindWechat ? '✓' : ''}}</view>
+        <text>绑定当前微信，下次打开自动登录</text>
+      </view>
+      <view class="error" wx:if="{{error}}">{{error}}</view>
+      <button class="btn btn-primary" form-type="submit" disabled="{{busy}}" loading="{{busy}}">{{register ? '创建我的空间' : '进入我的空间'}}</button>
+    </form>
+  </view>
+</view>

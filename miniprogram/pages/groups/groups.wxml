@@ -1,0 +1,37 @@
+<view class="container">
+  <view class="card">
+    <view class="title">我的分组</view>
+    <view class="subtitle">为不同的生活角色，留一块专属空间。</view>
+  </view>
+
+  <view class="card editor" wx:if="{{editing}}">
+    <text class="label first">{{editing === 'new' ? '新建分组' : '编辑分组'}}</text>
+    <input class="input" value="{{name}}" placeholder="例如：工作事项、个人生活" maxlength="40" focus bindinput="onName" />
+    <text class="label">分组颜色</text>
+    <view class="colors">
+      <view wx:for="{{colors}}" wx:key="*this" class="color {{color === item ? 'selected' : ''}}" style="background: {{item}}" data-color="{{item}}" bindtap="pickColor">{{color === item ? '✓' : ''}}</view>
+    </view>
+    <view class="error" wx:if="{{error}}">{{error}}</view>
+    <view class="row actions">
+      <button class="btn btn-plain half" bindtap="cancel">取消</button>
+      <button class="btn btn-primary half" disabled="{{busy}}" loading="{{busy}}" bindtap="save">保存</button>
+    </view>
+    <view class="delete" wx:if="{{editing !== 'new'}}" data-id="{{editing}}" bindtap="remove">删除这个分组</view>
+  </view>
+
+  <view class="error" wx:elif="{{error}}">{{error}}</view>
+
+  <view class="card list">
+    <view class="empty" wx:if="{{!groups.length}}">还没有分组。</view>
+    <view wx:for="{{groups}}" wx:key="id" class="group row between">
+      <view class="row grow" data-id="{{item.id}}" bindtap="view">
+        <text class="dot" style="background: {{item.color}}"></text>
+        <text class="name">{{item.name}}</text>
+        <text class="count">{{item.open}} 件待办</text>
+      </view>
+      <text class="edit" data-id="{{item.id}}" bindtap="startEdit">编辑</text>
+    </view>
+  </view>
+
+  <button class="btn btn-primary" wx:if="{{!editing}}" bindtap="startCreate">新建分组</button>
+</view>
