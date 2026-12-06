@@ -12,5 +12,9 @@
     "allowedHosts": [],
     "trustProxy": false,
     "tls": null
+  },
+  "wechat": {
+    "appId": "",
+    "appSecret": ""
   }
 }

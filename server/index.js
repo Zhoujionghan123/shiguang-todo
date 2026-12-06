@@ -7,12 +7,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { createDatabasePool, transaction } from './db.js';
 import { serverConfig, validateNetworkConfig } from './config.js';
+import { createWechatLogin } from './wechat.js';
 import {
   HttpError, fail, bodyFields, text, emailAddress, passwordText, resourceId,
   groupInput, taskInput, publicUser, publicGroup, publicTask,
 } from './validation.js';
 import {
-  cookieToken, hashToken, hashPassword, verifyPassword, issueSession,
+  requestToken, usesTokenTransport, appCors, hashToken, hashPassword, verifyPassword, issueSession,
   setSessionCookie, clearSessionCookie, createRequestGuard, ipRateLimit,
 } from './security.js';
 
@@ -22,6 +23,8 @@ const DEFAULT_GROUPS = [
   ['学习成长', '#c29965'],
 ];
 const DIST_PATH = fileURLToPath(new URL('../dist/', import.meta.url));
+const WECHAT_TICKET_LIFETIME_MS = 10 * 60 * 1000;
+const TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 async function ownedGroup(connection, userId, id) {
   const [rows] = await connection.execute(
@@ -36,7 +39,48 @@ async function checkTaskGroup(connection, userId, groupId) {
   }
 }
 
-function createApp(pool, dummyPasswordHash, network) {
+function sendSession(req, res, status, user, token) {
+  if (usesTokenTransport(req)) return res.status(status).json({ user, token });
+  setSessionCookie(res, token);
+  res.status(status).json({ user });
+}
+
+function wechatCode(value) {
+  const code = text(value, '微信登录凭证', 1, 128);
+  if (!/^[A-Za-z0-9_-]+$/.test(code)) fail('微信登录凭证无效');
+  return code;
+}
+
+async function consumeWechatTicket(connection, ticket) {
+  if (ticket === undefined) return null;
+  if (typeof ticket !== 'string' || !TICKET_PATTERN.test(ticket)) fail('微信授权无效，请重新点击微信登录');
+  const ticketHash = hashToken(ticket);
+  const [rows] = await connection.execute(
+    'SELECT openid FROM wechat_tickets WHERE ticket_hash = ? AND expires_at > UTC_TIMESTAMP(3) FOR UPDATE', [ticketHash],
+  );
+  if (!rows[0]) fail('微信授权已过期，请重新点击微信登录');
+  await connection.execute('DELETE FROM wechat_tickets WHERE ticket_hash = ?', [ticketHash]);
+  return rows[0].openid;
+}
+
+async function bindWechat(connection, userId, openid) {
+  if (openid === null) return;
+  const [rows] = await connection.execute('SELECT user_id FROM wechat_identities WHERE openid = ? FOR UPDATE', [openid]);
+  if (rows[0]?.user_id === userId) return;
+  if (rows[0]) fail('该微信已绑定其他拾光账户，请先在原账户中解除绑定', 409);
+  // The password was just verified, so the account may move to the WeChat it is signing in from.
+  await connection.execute('DELETE FROM wechat_identities WHERE user_id = ?', [userId]);
+  try {
+    await connection.execute(
+      'INSERT INTO wechat_identities (openid, user_id, created_at) VALUES (?, ?, UTC_TIMESTAMP(3))', [openid, userId],
+    );
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') fail('该微信已绑定其他拾光账户，请先在原账户中解除绑定', 409);
+    throw error;
+  }
+}
+
+function createApp(pool, dummyPasswordHash, network, wechatLogin) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', network.trustProxy);
@@ -46,15 +90,22 @@ function createApp(pool, dummyPasswordHash, network) {
     next();
   });
   app.use(createRequestGuard({ allowedHosts: network.allowedHosts }));
+  app.use(appCors);
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
+    // wx.request has no PATCH and only documents JSON bodies for POST, so token clients may tunnel.
+    const override = req.get('x-http-method-override')?.toUpperCase();
+    if (req.method === 'POST' && override !== undefined) {
+      if (!usesTokenTransport(req) || !['PATCH', 'DELETE'].includes(override)) fail('不支持的请求方法覆盖');
+      req.method = override;
+    }
     next();
   });
   app.use(express.json({ limit: '64kb', strict: true }));
   app.use(cookieParser());
 
   async function sessionUser(req) {
-    const token = cookieToken(req);
+    const token = requestToken(req);
     if (!token) return null;
     const tokenHash = hashToken(token);
     const [rows] = await pool.execute(
@@ -78,7 +129,7 @@ function createApp(pool, dummyPasswordHash, network) {
   app.get('/api/auth/me', requireAuth, (req, res) => res.json({ user: req.auth.user }));
 
   app.post('/api/auth/register', ipRateLimit({ maximum: 10, windowMs: 60 * 60 * 1000 }), async (req, res) => {
-    const body = bodyFields(req.body, ['name', 'email', 'password']);
+    const body = bodyFields(req.body, ['name', 'email', 'password', 'wechatTicket']);
     const name = text(body.name, '昵称', 1, 80);
     const email = emailAddress(body.email);
     const password = passwordText(body.password);
@@ -94,19 +145,19 @@ function createApp(pool, dummyPasswordHash, network) {
         for (const [groupName, color] of DEFAULT_GROUPS) {
           await connection.execute('INSERT INTO task_groups (user_id, name, color) VALUES (?, ?, ?)', [user.id, groupName, color]);
         }
-        const token = await issueSession(connection, user.id, cookieToken(req));
+        await bindWechat(connection, user.id, await consumeWechatTicket(connection, body.wechatTicket));
+        const token = await issueSession(connection, user.id, requestToken(req));
         return { user, token };
       });
     } catch (error) {
       if (error.code === 'ER_DUP_ENTRY') fail('该邮箱已注册', 409);
       throw error;
     }
-    setSessionCookie(res, registered.token);
-    res.status(201).json({ user: registered.user });
+    sendSession(req, res, 201, registered.user, registered.token);
   });
 
   app.post('/api/auth/login', ipRateLimit({ maximum: 30, windowMs: 15 * 60 * 1000 }), async (req, res) => {
-    const body = bodyFields(req.body, ['email', 'password']);
+    const body = bodyFields(req.body, ['email', 'password', 'wechatTicket']);
     const email = emailAddress(body.email);
     const password = passwordText(body.password);
     const [rows] = await pool.execute('SELECT id, name, email, password_hash FROM users WHERE email = ? LIMIT 1', [email]);
@@ -114,9 +165,48 @@ function createApp(pool, dummyPasswordHash, network) {
     const matches = await verifyPassword(password, account?.password_hash || dummyPasswordHash);
     if (!account || !matches) fail('邮箱或密码不正确', 401);
     const user = publicUser(account);
-    const token = await transaction(pool, (connection) => issueSession(connection, user.id, cookieToken(req)));
-    setSessionCookie(res, token);
-    res.json({ user });
+    const token = await transaction(pool, async (connection) => {
+      await bindWechat(connection, user.id, await consumeWechatTicket(connection, body.wechatTicket));
+      return issueSession(connection, user.id, requestToken(req));
+    });
+    sendSession(req, res, 200, user, token);
+  });
+
+  app.post('/api/auth/wechat', ipRateLimit({ maximum: 30, windowMs: 15 * 60 * 1000 }), async (req, res) => {
+    const body = bodyFields(req.body, ['code', 'bind']);
+    if (body.bind !== undefined && body.bind !== true) fail('bind 只能为 true');
+    if (!wechatLogin) fail('服务端尚未配置微信小程序登录', 503);
+    const { openid } = await wechatLogin(wechatCode(body.code));
+    const [rows] = await pool.execute(
+      `SELECT u.id, u.name, u.email FROM wechat_identities w
+       INNER JOIN users u ON u.id = w.user_id WHERE w.openid = ? LIMIT 1`, [openid],
+    );
+    // A bind request only asks for a ticket; it must never sign in whichever account owns this WeChat.
+    if (rows[0] && body.bind) fail('该微信已绑定拾光账户，如需更换请先在原账户中解除绑定', 409);
+    if (rows[0]) {
+      const user = publicUser(rows[0]);
+      const token = await transaction(pool, (connection) => issueSession(connection, user.id, requestToken(req)));
+      return res.json({ user, token });
+    }
+    // An unbound openid only yields a short-lived ticket; binding still requires the account password.
+    const ticket = randomBytes(32).toString('base64url');
+    await pool.execute('DELETE FROM wechat_tickets WHERE expires_at <= UTC_TIMESTAMP(3)');
+    await pool.execute(
+      'INSERT INTO wechat_tickets (ticket_hash, openid, expires_at) VALUES (?, ?, ?)',
+      [hashToken(ticket), openid, new Date(Date.now() + WECHAT_TICKET_LIFETIME_MS)],
+    );
+    res.json({ bindTicket: ticket, expiresIn: WECHAT_TICKET_LIFETIME_MS / 1000 });
+  });
+
+  app.get('/api/auth/wechat', requireAuth, async (req, res) => {
+    const [rows] = await pool.execute('SELECT 1 FROM wechat_identities WHERE user_id = ? LIMIT 1', [req.auth.user.id]);
+    res.json({ available: wechatLogin !== null, bound: rows.length > 0 });
+  });
+
+  app.delete('/api/auth/wechat', requireAuth, async (req, res) => {
+    bodyFields(req.body, []);
+    await pool.execute('DELETE FROM wechat_identities WHERE user_id = ?', [req.auth.user.id]);
+    res.json({ ok: true });
   });
 
   app.post('/api/auth/logout', async (req, res) => {
@@ -260,13 +350,13 @@ function readTLS(tls) {
   }
 }
 
-async function listenServer(port, network) {
+async function listenServer(port, network, wechatLogin) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('端口须为 0 至 65535 的整数');
   const credentials = readTLS(network.tls);
   const pool = await createDatabasePool();
   try {
     const dummyPasswordHash = await hashPassword(randomBytes(32).toString('hex'));
-    const app = createApp(pool, dummyPasswordHash, network);
+    const app = createApp(pool, dummyPasswordHash, network, wechatLogin);
     const server = await new Promise((resolveServer, reject) => {
       const listener = credentials ? createHttpsServer(credentials, app) : app;
       const created = listener.listen(port, network.host);
@@ -297,14 +387,19 @@ function networkOptions(overrides) {
   }
 }
 
-export async function startServer({ port = serverConfig.port, ...overrides } = {}) {
-  return listenServer(port, networkOptions(overrides));
+// Tests inject wechatLogin; null disables WeChat login regardless of configuration.
+function wechatOption(wechatLogin) {
+  return wechatLogin === undefined ? createWechatLogin(serverConfig.wechat) : wechatLogin;
+}
+
+export async function startServer({ port = serverConfig.port, wechatLogin, ...overrides } = {}) {
+  return listenServer(port, networkOptions(overrides), wechatOption(wechatLogin));
 }
 
 // Inside a container the published port mapping decides exposure, so always bind every interface.
-export function startContainerServer({ port = serverConfig.port, ...overrides } = {}) {
+export function startContainerServer({ port = serverConfig.port, wechatLogin, ...overrides } = {}) {
   const network = networkOptions({ ...overrides, host: '127.0.0.1' });
-  return listenServer(port, { ...network, host: '0.0.0.0' });
+  return listenServer(port, { ...network, host: '0.0.0.0' }, wechatOption(wechatLogin));
 }
 
 function describeAddresses(server, network) {
@@ -314,6 +409,7 @@ function describeAddresses(server, network) {
   const lines = [`拾光待办服务已启动：${scheme}://127.0.0.1:${port}（监听 ${urlHost(network.host)}:${port}）`];
   for (const host of network.allowedHosts) lines.push(`  远程客户端可连接：${scheme}://${urlHost(host)}:${port}`);
   if (!network.tls && network.allowedHosts.length) lines.push('  当前为 HTTP 明文传输，仅建议在可信局域网使用；公网请配置 HTTPS。');
+  if (serverConfig.wechat) lines.push('  微信小程序登录已启用。');
   return lines;
 }
 

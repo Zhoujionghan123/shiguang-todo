@@ -23,9 +23,35 @@ export function hashToken(token) {
   return createHash('sha256').update(token, 'utf8').digest('hex');
 }
 
+export const APP_ORIGINS = new Set(['capacitor://localhost', 'https://localhost']);
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
 export function cookieToken(req) {
   const token = req.cookies?.[SESSION_COOKIE];
-  return typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
+  return typeof token === 'string' && TOKEN_PATTERN.test(token) ? token : null;
+}
+
+// App and mini program clients opt into bearer tokens; browsers keep the HttpOnly cookie.
+export function usesTokenTransport(req) {
+  return req.get('authorization') !== undefined || req.get('x-shiguang-auth')?.toLowerCase() === 'token';
+}
+
+export function requestToken(req) {
+  if (!usesTokenTransport(req)) return cookieToken(req);
+  const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.get('authorization') ?? '');
+  return match ? match[1] : null;
+}
+
+export function appCors(req, res, next) {
+  const origin = req.get('origin');
+  if (!origin || !APP_ORIGINS.has(origin) || !req.path.startsWith('/api/')) return next();
+  res.set('Access-Control-Allow-Origin', origin);
+  res.append('Vary', 'Origin');
+  if (req.method !== 'OPTIONS') return next();
+  res.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE');
+  res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Shiguang-Auth');
+  res.set('Access-Control-Max-Age', '600');
+  res.status(204).end();
 }
 
 export async function issueSession(connection, userId, previousToken) {
@@ -75,8 +101,9 @@ export function createRequestGuard({ allowedHosts = [] } = {}) {
     if (['POST', 'PATCH', 'DELETE'].includes(req.method)) {
       const origin = req.get('origin');
       if (origin !== undefined) {
-        let accepted = false;
-        try {
+        // Bundled app pages run on a fixed local origin and carry no ambient credentials.
+        let accepted = APP_ORIGINS.has(origin) && usesTokenTransport(req);
+        if (!accepted) try {
           const url = new URL(origin);
           const validOrigin = ['http:', 'https:'].includes(url.protocol) && url.origin === origin;
           const viteOrigin = origin === 'http://127.0.0.1:5173' || origin === 'http://localhost:5173';

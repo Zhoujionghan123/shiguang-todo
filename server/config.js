@@ -64,6 +64,17 @@ export function validateNetworkConfig(value = {}) {
   return { host, allowedHosts, trustProxy, tls };
 }
 
+export function validateWechatConfig(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('wechat 必须是对象或 null');
+  const appId = typeof value.appId === 'string' ? value.appId.trim() : '';
+  const appSecret = typeof value.appSecret === 'string' ? value.appSecret.trim() : '';
+  if (!appId && !appSecret) return null;
+  if (!/^wx[0-9a-f]{16}$/i.test(appId)) throw new Error('wechat.appId 应为 wx 开头的 18 位小程序 AppID');
+  if (!/^[0-9a-f]{32}$/i.test(appSecret)) throw new Error('wechat.appSecret 应为 32 位小程序 AppSecret');
+  return { appId, appSecret };
+}
+
 export function validateServerConfig(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || !value.mysql || typeof value.mysql !== 'object' || Array.isArray(value.mysql)) {
@@ -91,6 +102,7 @@ export function validateServerConfig(value) {
     mysql: { host, port, database, user, password },
     port: value.port,
     network: validateNetworkConfig(value.network),
+    wechat: validateWechatConfig(value.wechat),
   };
 }
 
@@ -121,6 +133,7 @@ export function loadServerConfig(root = new URL('../', import.meta.url), environ
       trustProxy: env.TRUST_PROXY && env.TRUST_PROXY.toLowerCase() !== 'false' ? env.TRUST_PROXY : false,
       tls: env.TLS_CERT_FILE || env.TLS_KEY_FILE ? { certFile: env.TLS_CERT_FILE, keyFile: env.TLS_KEY_FILE } : null,
     },
+    wechat: { appId: env.WECHAT_APP_ID, appSecret: env.WECHAT_APP_SECRET },
   });
 }
 
