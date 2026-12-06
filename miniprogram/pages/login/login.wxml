@@ -5,8 +5,17 @@
     <view class="subtitle">收集生活的琐碎，理清工作的轻重。</view>
   </view>
 
+  <view class="card server-card">
+    <text class="label">服务器 HTTPS 地址</text>
+    <input class="input" value="{{server}}" placeholder="https://你的服务器域名" maxlength="253" bindinput="onServer" bindconfirm="connectServer" />
+    <view class="server-hint">仅接受服务器根地址。验证成功后才切换，失败保留原连接；换服后需主动登录。新域名须加入微信后台 request 合法域名。</view>
+    <view class="error" wx:if="{{serverError}}">{{serverError}}</view>
+    <view class="server-hint" wx:if="{{serverNotice}}">{{serverNotice}}</view>
+    <button class="btn btn-plain" disabled="{{busy || connecting}}" loading="{{connecting}}" bindtap="connectServer">验证并连接</button>
+  </view>
+
   <view class="card">
-    <button class="btn btn-primary wechat" disabled="{{busy || !wechatAvailable}}" bindtap="wechatLogin">微信一键登录</button>
+    <button class="btn btn-primary wechat" disabled="{{busy || connecting || !wechatAvailable}}" bindtap="wechatLogin">微信一键登录</button>
     <view class="hint" wx:if="{{!wechatAvailable}}">服务器尚未配置微信登录，请使用账户密码登录。</view>
     <view class="hint notice" wx:elif="{{wechatHint}}">{{wechatHint}}</view>
     <view class="hint" wx:else>已绑定微信的账户可直接进入</view>
@@ -34,7 +43,7 @@
         <text>绑定当前微信，下次打开自动登录</text>
       </view>
       <view class="error" wx:if="{{error}}">{{error}}</view>
-      <button class="btn btn-primary" form-type="submit" disabled="{{busy}}" loading="{{busy}}">{{register ? '创建我的空间' : '进入我的空间'}}</button>
+      <button class="btn btn-primary" form-type="submit" disabled="{{busy || connecting}}" loading="{{busy}}">{{register ? '创建我的空间' : '进入我的空间'}}</button>
     </form>
   </view>
 </view>
