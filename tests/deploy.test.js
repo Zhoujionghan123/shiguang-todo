@@ -42,9 +42,18 @@ test('微信配置：留空为未启用，AppID 与 AppSecret 格式严格，错
   const secret = 'a'.repeat(32);
   assert.equal(validateServerConfig({ ...example, wechat: { appId: '', appSecret: '' } }).wechat, null);
   assert.deepEqual(validateServerConfig({ ...example, wechat: { appId: ' wx0123456789abcdef ', appSecret: secret } }).wechat,
-    { appId: 'wx0123456789abcdef', appSecret: secret });
+    { appId: 'wx0123456789abcdef', appSecret: secret, reminder: null });
   for (const wechat of [[], 'wx', { appId: 'wx0123456789abcdef' }, { appId: 'wx123', appSecret: secret }, { appId: 'wx0123456789abcdef', appSecret: 'z'.repeat(32) }]) {
     assert.throws(() => validateServerConfig({ ...example, wechat }), error => !error.message.includes('zzzz'));
+  }
+  const withReminder = reminder => validateServerConfig({ ...example, wechat: { appId: 'wx0123456789abcdef', appSecret: secret, reminder } }).wechat.reminder;
+  assert.equal(withReminder({ templateId: '' }), null);
+  assert.deepEqual(withReminder({ templateId: 'T'.repeat(43) }),
+    { templateId: 'T'.repeat(43), state: 'formal', titleField: 'thing1', timeField: 'time2', noteField: null });
+  assert.deepEqual(withReminder({ templateId: 'T'.repeat(43), titleField: 'thing3', timeField: 'date5', noteField: 'thing4', state: 'developer' }),
+    { templateId: 'T'.repeat(43), state: 'developer', titleField: 'thing3', timeField: 'date5', noteField: 'thing4' });
+  for (const reminder of [[], { templateId: 'bad id' }, { templateId: 'T'.repeat(43), titleField: 'thing' }, { templateId: 'T'.repeat(43), state: 'prod' }]) {
+    assert.throws(() => withReminder(reminder));
   }
 });
 

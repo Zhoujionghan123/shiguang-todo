@@ -221,7 +221,7 @@ test('后端 MySQL 集成与用户隔离', { timeout: 120000 }, async (t) => {
     }, 201);
     const task = body.task;
     taskId = task.id;
-    assert.deepEqual(Object.keys(task).sort(), ['completed', 'completedAt', 'createdAt', 'dueDate', 'groupId', 'id', 'important', 'notes', 'priority', 'startDate', 'title']);
+    assert.deepEqual(Object.keys(task).sort(), ['completed', 'completedAt', 'createdAt', 'dueDate', 'groupId', 'id', 'important', 'notes', 'priority', 'remindAt', 'startDate', 'title']);
     assert.equal(typeof task.id, 'number');
     assert.equal(task.groupId, firstGroups[0].id);
     assert.equal(task.startDate, '2028-02-29');
