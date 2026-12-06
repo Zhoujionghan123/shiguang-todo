@@ -27,6 +27,31 @@ function pageInstance(definition) {
   return { ...definition, data: { ...definition.data }, setData(patch) { Object.assign(this.data, patch); } };
 }
 
+function loadApp() {
+  let definition;
+  globalThis.App = value => { definition = value; };
+  const path = require.resolve('../miniprogram/app.js');
+  delete require.cache[path];
+  require(path);
+  delete require.cache[path];
+  return { ...definition, globalData: { ...definition.globalData } };
+}
+
+function uiWx(handler) {
+  const state = installWx(handler);
+  state.navigations = [];
+  state.toasts = [];
+  Object.assign(wx, {
+    reLaunch: ({ url }) => state.navigations.push(url),
+    navigateBack: () => state.navigations.push('back'),
+    switchTab: ({ url, success }) => { state.navigations.push(url); success?.(); },
+    showToast: ({ title }) => state.toasts.push(title),
+    setNavigationBarTitle() {}, stopPullDownRefresh() {},
+  });
+  globalThis.getCurrentPages = () => [{ route: 'pages/tasks/tasks' }];
+  return state;
+}
+
 async function until(check, message) {
   for (let i = 0; i < 200 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(check(), message);
@@ -158,9 +183,9 @@ test('小程序端到端：微信票据注册绑定、任务增改删、解绑�
 
     const again = await api.request('/auth/wechat', { method: 'POST', data: { code: 'any' } });
     assert.equal(again.user.id, user.id);
-    assert.deepEqual(await api.request('/auth/wechat'), { available: true, bound: true });
+    assert.deepEqual(await api.request('/auth/wechat'), { available: true, bound: true, reminderTemplateId: null });
     await api.request('/auth/wechat', { method: 'DELETE' });
-    assert.deepEqual(await api.request('/auth/wechat'), { available: true, bound: false });
+    assert.deepEqual(await api.request('/auth/wechat'), { available: true, bound: false, reminderTemplateId: null });
     await api.logout();
     assert.equal(api.token(), '');
     await assert.rejects(api.request('/auth/me'), { status: 401 });
@@ -232,7 +257,7 @@ test('小程序免登：首次登录绑定微信，再次打开与会话失效�
     await signIn(1, { register: true });
     assert.equal(toasts.at(-1), '当前微信已绑定拾光账户，本次未更改绑定');
     assert.equal(store.get('shiguang.wechatAutoLoginPaused'), undefined, '登录成功后恢复免登');
-    assert.deepEqual(await api.request('/auth/wechat'), { available: true, bound: false });
+    assert.deepEqual(await api.request('/auth/wechat'), { available: true, bound: false, reminderTemplateId: null });
 
     await api.logout();
     const login = pageInstance(loadPage('pages/login/login', app));
@@ -254,7 +279,10 @@ test('小程序页面：注册页面文件齐全，WXML 标签闭合，事件处
   JSON.parse(fs.readFileSync(new URL('project.config.json', ROOT), 'utf8'));
   for (const tab of appJson.tabBar.list) assert.ok(appJson.pages.includes(tab.pagePath));
   const voidTags = new Set(['input', 'image', 'icon', 'switch', 'progress', 'slider', 'textarea', 'import', 'include']);
-  for (const page of appJson.pages) {
+  const pages = [...appJson.pages, ...(appJson.subPackages || []).flatMap(pkg => pkg.pages.map(page => `${pkg.root}/${page}`))];
+  assert.deepEqual(appJson.subPackages[0].plugins.WechatSI, { version: '0.3.5', provider: 'wx069ba97219f66d99' });
+  assert.ok(appJson.permission['scope.record'].desc);
+  for (const page of pages) {
     for (const ext of ['js', 'wxml', 'wxss', 'json']) assert.ok(fs.existsSync(new URL(`${page}.${ext}`, ROOT)), `${page}.${ext}`);
     JSON.parse(fs.readFileSync(new URL(`${page}.json`, ROOT), 'utf8'));
     const wxml = fs.readFileSync(new URL(`${page}.wxml`, ROOT), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
@@ -270,4 +298,355 @@ test('小程序页面：注册页面文件齐全，WXML 标签闭合，事件处
       assert.equal(typeof definition[handler], 'function', `${page} 缺少处理函数 ${handler}`);
     }
   }
+});
+
+test('换服：HTTPS 根地址、无认证健康验证、失败保留连接、成功清理身份并拒绝旧响应', async () => {
+  const original = config.API_BASE;
+  config.API_BASE = 'https://old.test';
+  const waiting = [];
+  let healthy = false;
+  const state = uiWx(options => {
+    if (options.url.endsWith('/api/health')) options.success({ statusCode: 200, data: { service: healthy ? 'shiguang-todo' : 'other' } });
+    else if (options.url.endsWith('/api/sync')) options.success({ statusCode: 200, data: { revision: 4 } });
+    else if (options.url.endsWith('/api/groups')) options.success({ statusCode: 200, data: { groups: [] } });
+    else waiting.push(options);
+  });
+  const app = loadApp();
+  app.onLaunch();
+  api.setToken('old-token');
+  Object.assign(app.globalData, { user: { id: 1 }, tasks: [{ id: 1 }], groups: [{ id: 2 }], groupFilter: 2, bindTicket: { value: 'ticket' }, revision: 4, wechatAvailable: false });
+  try {
+    assert.equal(api.normalizeServerAddress(' HTTPS://NEW.TEST:443/ '), 'https://new.test');
+    for (const value of ['http://new.test', 'https://u:p@new.test', 'https://new.test/api', 'https://new.test/?x=1', 'https://new.test/#x', 'https://new.test:0', 'https://new.test:65536', 'https://new..test']) {
+      assert.throws(() => api.normalizeServerAddress(value), /HTTPS/);
+    }
+    await assert.rejects(api.connectServer('https://new.test'), /原连接未更改/);
+    assert.equal(api.serverAddress(), 'https://old.test');
+    assert.equal(api.token(), 'old-token');
+    assert.equal(app.globalData.user.id, 1);
+    healthy = true;
+    assert.deepEqual(await api.connectServer('https://OLD.test:443/'), { changed: false, address: 'https://old.test' });
+    assert.equal(api.token(), 'old-token');
+    assert.equal(state.navigations.length, 0);
+    const signIn = api.request('/auth/login', { method: 'POST', data: {} });
+    const me = api.request('/auth/me');
+    const load = app.loadData();
+    await Promise.resolve(); await Promise.resolve();
+    const rejectionChecks = [signIn, me, load].map(pending => assert.rejects(pending, { status: -1 }));
+    assert.deepEqual(await api.connectServer('https://NEW.test/'), { changed: true, address: 'https://new.test' });
+    assert.equal(api.token(), '');
+    assert.equal(api.autoLoginPaused(), true);
+    assert.deepEqual(app.globalData, { user: null, tasks: [], groups: [], groupFilter: null, revision: null, wechatAvailable: true, bindTicket: null });
+    assert.equal(state.navigations.at(-1), '/pages/login/login');
+    api.setToken('new-token');
+    for (const call of waiting) call.success({ statusCode: call.url.endsWith('/auth/me') ? 401 : 200, data: { token: 'obsolete-token', user: { id: 9 }, tasks: [{ id: 9 }] } });
+    await Promise.all(rejectionChecks);
+    assert.equal(api.token(), 'new-token');
+    assert.deepEqual(app.globalData.tasks, []);
+    assert.equal(state.navigations.length, 1, '旧 401 不触发续期或第二次导航');
+    for (const call of state.calls.filter(call => call.url.endsWith('/health'))) {
+      assert.equal(call.header?.Authorization, undefined);
+      assert.equal(call.data, undefined);
+    }
+  } finally { config.API_BASE = original; api.onReset(() => {}); api.onExpired(() => {}); }
+});
+
+test('换服与退出：已 resolve 的旧任务不能写入 UI，迟到的退出和登录不覆盖新令牌', async () => {
+  const original = config.API_BASE;
+  config.API_BASE = 'https://old.test';
+  const waiting = [];
+  const state = uiWx(options => {
+    if (options.url.endsWith('/api/health')) options.success({ statusCode: 200, data: { service: 'shiguang-todo' } });
+    else if (options.url.endsWith('/api/tasks')) options.success({ statusCode: 200, data: { task: { id: 99 } } });
+    else waiting.push(options);
+  });
+  const app = loadApp(); app.onLaunch(); api.setToken('old');
+  const page = pageInstance(loadPage('pages/tasks/tasks', app));
+  page.setData({ quick: '旧任务' });
+  try {
+    const adding = page.add();
+    const switching = api.connectServer('https://new.test');
+    // Invalidate before the resolved task promise resumes, simulating a logout in the same turn.
+    const logout = api.logout();
+    await adding;
+    assert.deepEqual(app.globalData.tasks, []);
+    assert.equal(page.data.quick, '旧任务');
+    assert.equal(state.toasts.length, 0);
+    await assert.rejects(switching, { status: -1 });
+    const oldLogin = api.request('/auth/login', { method: 'POST' });
+    const rejectLogin = assert.rejects(oldLogin, { status: -1 });
+    api.setToken('new');
+    for (const call of waiting) call.success({ statusCode: 200, data: { token: 'obsolete' } });
+    await logout; await rejectLogin;
+    assert.equal(api.token(), 'new');
+  } finally { config.API_BASE = original; api.onReset(() => {}); api.onExpired(() => {}); }
+});
+
+test('登录与设置：地址输入执行验证，同地址不退出，失败不清除用户', async () => {
+  const original = config.API_BASE;
+  config.API_BASE = 'https://current.test';
+  let fail = false;
+  const state = uiWx(options => fail ? options.fail() : options.success({ statusCode: 200, data: { service: 'shiguang-todo' } }));
+  api.setToken('keep');
+  const app = loadApp(); app.onLaunch(); app.globalData.user = { id: 1 };
+  try {
+    for (const name of ['pages/login/login', 'pages/settings/settings']) {
+      const page = pageInstance(loadPage(name, app));
+      page.onServer({ detail: { value: 'https://current.test/' } });
+      await page.connectServer();
+      assert.match(page.data.serverNotice, /登录保持不变/);
+      assert.equal(page.data.connecting, false);
+      fail = true;
+      page.onServer({ detail: { value: 'https://bad.test' } });
+      await page.connectServer();
+      assert.match(page.data.serverError, /原连接未更改/);
+      assert.equal(api.token(), 'keep');
+      assert.equal(app.globalData.user.id, 1);
+      fail = false;
+    }
+    assert.deepEqual(state.navigations, []);
+  } finally { config.API_BASE = original; api.onReset(() => {}); api.onExpired(() => {}); }
+});
+
+test('自动同步：先 revision 再列表，仅变化刷新，五秒轮询、隐藏卸载停止、初始失败重试与 404 兼容', async () => {
+  const original = config.API_BASE;
+  const originalInterval = globalThis.setInterval, originalClear = globalThis.clearInterval;
+  config.API_BASE = 'https://sync.test';
+  const timers = new Map(); let timerId = 0, revision = 1, syncError = 0, taskFetches = 0;
+  globalThis.setInterval = (callback, delay) => { assert.equal(delay, 5000); timers.set(++timerId, callback); return timerId; };
+  globalThis.clearInterval = id => timers.delete(id);
+  const state = uiWx(options => {
+    if (options.url.endsWith('/sync')) {
+      if (syncError === 0) options.success({ statusCode: 200, data: { revision } });
+      else if (syncError === 404) options.success({ statusCode: 404, data: {} });
+      else options.fail();
+    } else if (options.url.endsWith('/tasks')) { taskFetches++; options.success({ statusCode: 200, data: { tasks: [{ id: revision, dueDate: null, priority: 'medium', completed: false }] } }); }
+    else if (options.url.endsWith('/groups')) options.success({ statusCode: 200, data: { groups: [] } });
+    else assert.fail('unexpected API');
+  });
+  api.setToken('sync-token');
+  const app = loadApp(); app.globalData.user = { id: 1 };
+  const page = pageInstance(loadPage('pages/tasks/tasks', app)); page.onLoad();
+  try {
+    await page.onShow();
+    assert.deepEqual(state.calls.slice(0, 3).map(call => call.url.split('/api')[1]), ['/sync', '/tasks', '/groups']);
+    assert.equal(app.globalData.revision, 1);
+    assert.equal(timers.size, 1);
+    await page.syncTick(); assert.equal(taskFetches, 1);
+    revision = 2;
+    await page.syncTick(); assert.equal(taskFetches, 2); assert.equal(app.globalData.tasks[0].id, 2);
+    await page.onShow(); assert.equal(timers.size, 1, '重复 show 不增加定时器');
+    page.onHide(); assert.equal(timers.size, 0);
+    const before = state.calls.length; await page.syncTick(); assert.equal(state.calls.length, before);
+    syncError = 500;
+    await page.onShow(); assert.match(page.data.error, /无法连接/); assert.equal(timers.size, 1);
+    const failedCount = taskFetches;
+    syncError = 0; revision = 3;
+    await page.syncTick(); assert.equal(taskFetches, failedCount + 1); assert.equal(page.data.error, '');
+    syncError = 404;
+    await page.syncTick(); assert.equal(app.globalData.revision, null);
+    const fallbackCount = taskFetches; await page.syncTick(); assert.equal(taskFetches, fallbackCount + 1);
+    page.onUnload(); assert.equal(timers.size, 0);
+  } finally { page.onUnload(); globalThis.setInterval = originalInterval; globalThis.clearInterval = originalClear; config.API_BASE = original; }
+});
+
+test('提醒：未编辑 UTC（含毫秒）原样保存，日期时间按本机时区转换、部分和过去时间校验', async () => {
+  const original = config.API_BASE;
+  config.API_BASE = 'https://reminder.test';
+  const item = { id: 7, title: '保留提醒', notes: '', priority: 'medium', remindAt: '2020-01-02T03:04:05.678Z' };
+  const state = uiWx(options => {
+    if (options.url.endsWith('/auth/wechat')) options.success({ statusCode: 200, data: { available: true, bound: false, reminderTemplateId: 'template-test' } });
+    else options.success({ statusCode: 200, data: { task: { ...item, ...options.data, id: 7 } } });
+  });
+  api.setToken('reminder-token');
+  const app = loadApp(); app.globalData.user = { id: 1 }; app.globalData.groups = [{ id: 1, name: '分组' }]; app.globalData.tasks = [item];
+  try {
+    const page = pageInstance(loadPage('pages/edit/edit', app)); await page.onLoad({ id: '7' });
+    const local = new Date(item.remindAt);
+    assert.deepEqual({ reminderDate: page.data.reminderDate, reminderTime: page.data.reminderTime }, tasks.reminderParts(item.remindAt));
+    assert.equal(page.data.reminderDate, tasks.localDate(local));
+    await page.save();
+    assert.equal(state.calls.at(-1).data.remindAt, item.remindAt, '不重新构建过去的原时间，不丢失秒和毫秒');
+    assert.equal(state.calls.at(-1).header['X-HTTP-Method-Override'], 'PATCH');
+    const draft = pageInstance(loadPage('pages/edit/edit', app)); await draft.onLoad({});
+    draft.setData({ title: '新提醒' });
+    draft.onReminder({ currentTarget: { dataset: { field: 'reminderDate' } }, detail: { value: '2099-06-12' } });
+    const before = state.calls.length; await draft.save(); assert.equal(state.calls.length, before); assert.match(draft.data.error, /同时选择/);
+    draft.onReminder({ currentTarget: { dataset: { field: 'reminderTime' } }, detail: { value: '10:15' } });
+    await draft.save();
+    assert.equal(state.calls.at(-1).method, 'POST');
+    assert.equal(state.calls.at(-1).data.remindAt, new Date(2099, 5, 12, 10, 15).toISOString());
+    assert.match(draft.data.savedNotice, /已保存/);
+    assert.equal(state.navigations.filter(url => url === 'back').length, 1, '新提醒保存后留在编辑页等待用户授权');
+    assert.ok(tasks.decorate({ ...item, remindAt: state.calls.at(-1).data.remindAt, dueDate: null }, []).reminderText.endsWith('10:15'));
+    assert.throws(() => tasks.reminderISO('2020-01-02', '10:15'), /晚于现在/);
+    assert.throws(() => tasks.reminderISO('2099-02-30', '10:15'), /无效/);
+    assert.throws(() => tasks.reminderISO('2099-06-12', ''), /同时选择/);
+    draft.clearReminder(); await draft.save(); assert.equal(state.calls.at(-1).data.remindAt, null);
+    draft.reminderHour();
+    const hour = tasks.reminderISO(draft.data.reminderDate, draft.data.reminderTime);
+    assert.ok(new Date(hour).getTime() > Date.now() + 3500000 && new Date(hour).getTime() <= Date.now() + 3600000);
+  } finally { config.API_BASE = original; }
+});
+
+test('微信提醒：直接点击授权，接受后 login + 通知接收人 POST；拒绝/禁止不影响保存且提供设置', async () => {
+  const original = config.API_BASE;
+  config.API_BASE = 'https://subscription.test';
+  const order = []; let permission = 'accept', settingsCalls = 0, settingOpened = 0;
+  const item = { id: 8, title: '通知', notes: '', priority: 'medium', completed: false, remindAt: '2099-06-12T10:15:00.123Z' };
+  const state = uiWx(options => {
+    order.push(options.url.split('/api')[1]);
+    if (options.url.endsWith('/auth/wechat')) options.success({ statusCode: 200, data: { available: true, bound: false, reminderTemplateId: 'one-time' } });
+    else if (options.url.endsWith('/wechat-reminder')) options.success({ statusCode: 200, data: { ok: true } });
+    else options.success({ statusCode: 200, data: { task: { ...item, ...options.data } } });
+  });
+  Object.assign(wx, {
+    requestSubscribeMessage: options => { order.push('subscribe'); options.success({ 'one-time': permission }); },
+    login: ({ success }) => { order.push('login'); success({ code: 'recipient-code' }); },
+    getSetting: options => { settingsCalls++; assert.equal(options.withSubscriptions, true); options.success({ subscriptionsSetting: { mainSwitch: false, itemSettings: { 'one-time': 'ban' } } }); options.complete(); },
+    openSetting: options => { settingOpened++; assert.equal(options.withSubscriptions, true); options.success({}); },
+  });
+  api.setToken('subscription-token');
+  const app = loadApp(); app.globalData.user = { id: 1 }; app.globalData.groups = [{ id: 1, name: '分组' }]; app.globalData.tasks = [item];
+  try {
+    const page = pageInstance(loadPage('pages/edit/edit', app)); await page.onLoad({ id: '8' });
+    page.reminderHour(); await page.save();
+    assert.ok(page.data.savedNotice);
+    assert.ok(!order.includes('subscribe'), '保存请求不弹出订阅授权');
+    order.length = 0;
+    const accepted = page.enableReminder();
+    assert.equal(order[0], 'subscribe', '在直接点击的同步调用栈先请求订阅');
+    await accepted;
+    assert.deepEqual(order, ['subscribe', 'login', '/tasks/8/wechat-reminder']);
+    assert.deepEqual(state.calls.at(-1).data, { code: 'recipient-code', utcOffset: -new Date().getTimezoneOffset() });
+    assert.match(page.data.subscriptionNotice, /不改变账户/);
+    assert.equal(page.data.subscribing, false);
+    for (const denied of ['reject', 'ban']) {
+      permission = denied; order.length = 0;
+      const count = state.calls.length; await page.enableReminder();
+      assert.deepEqual(order, ['subscribe']); assert.equal(state.calls.length, count);
+      assert.equal(page.data.subscriptionSettings, true); assert.match(page.data.subscriptionNotice, /待办已保存/);
+      assert.equal(app.globalData.tasks[0].remindAt, page.data.savedRemindAt);
+    }
+    assert.equal(settingsCalls, 2);
+    page.openReminderSettings(); assert.equal(settingOpened, 1); assert.match(page.data.subscriptionNotice, /再点击/);
+  } finally { config.API_BASE = original; }
+});
+
+test('语音：宽松日期与末尾标点仅用于口述，插件授权、识别回填不自动提交、拒绝/缺失可降级文字', async () => {
+  assert.deepEqual(tasks.parseSpeech('明天提交方案。', '2026-12-06'), { title: '提交方案', dueDate: '2026-12-07' });
+  assert.deepEqual(tasks.parseQuick('明天提交方案。', '2026-12-06'), { title: '明天提交方案。', dueDate: null });
+  assert.deepEqual(tasks.parseSpeech(' 后天，买菜！ ', '2026-12-06'), { title: '买菜', dueDate: '2026-12-08' });
+  const original = config.API_BASE;
+  config.API_BASE = 'https://voice.test';
+  let permitted, authorized = 0, opened = 0, started = 0, stopped = 0, emitted;
+  const state = uiWx(options => options.success({ statusCode: 200, data: { task: { id: 10, title: options.data.title, dueDate: options.data.dueDate } } }));
+  const manager = { start(options) { started++; assert.deepEqual(options, { duration: 60000, lang: 'zh_CN' }); }, stop() { stopped++; this.onStop({ result: '明天提交方案。' }); } };
+  globalThis.requirePlugin = name => { assert.equal(name, 'WechatSI'); return { getRecordRecognitionManager: () => manager }; };
+  Object.assign(wx, {
+    getSetting: ({ success }) => success({ authSetting: { 'scope.record': permitted } }),
+    authorize: ({ scope, success }) => { assert.equal(scope, 'scope.record'); authorized++; permitted = true; success(); },
+    openSetting: ({ success }) => { opened++; permitted = true; success({ authSetting: { 'scope.record': true } }); },
+  });
+  const app = loadApp();
+  try {
+    const page = pageInstance(loadPage('voice/pages/entry/entry', app)); page.onLoad();
+    page.getOpenerEventChannel = () => ({ emit: (name, value) => { assert.equal(name, 'recognized'); emitted = value; } });
+    assert.equal(started, 0);
+    page.start(); assert.equal(authorized, 1); assert.equal(started, 1); assert.equal(page.data.recording, true);
+    manager.onRecognize({ result: '明天提交' }); assert.equal(page.data.text, '明天提交');
+    page.useText(); assert.equal(emitted, undefined, '录音中不可确认');
+    page.stop(); assert.equal(stopped, 1); assert.equal(page.data.text, '明天提交方案');
+    assert.equal(state.calls.length, 0); assert.equal(emitted, undefined, '识别停止不自动创建任务或回传');
+    page.useText(); assert.deepEqual(emitted, { text: '明天提交方案' });
+    const quick = pageInstance(loadPage('pages/tasks/tasks', app));
+    wx.navigateTo = ({ url, events }) => { assert.equal(url, '/voice/pages/entry/entry'); events.recognized(emitted); };
+    quick.voice(); assert.equal(quick.data.quick, emitted.text); assert.equal(state.calls.length, 0);
+    await quick.add(); assert.equal(state.calls.at(-1).data.title, '提交方案'); assert.equal(state.calls.at(-1).data.dueDate, tasks.addDays(tasks.localDate(), 1));
+    permitted = false;
+    const denied = pageInstance(loadPage('voice/pages/entry/entry', app)); denied.onLoad(); denied.start();
+    assert.equal(denied.data.needsSettings, true); assert.equal(started, 1);
+    denied.openSettings(); assert.equal(opened, 1); assert.equal(started, 1, '从设置返回不自动录音');
+    denied.onUnload();
+    globalThis.requirePlugin = () => { throw new Error('plugin missing'); };
+    const missing = pageInstance(loadPage('voice/pages/entry/entry', app)); missing.onLoad(); missing.start();
+    assert.match(missing.data.error, /插件不可用/); assert.equal(missing.data.recording, false);
+    page.onUnload();
+  } finally { config.API_BASE = original; delete globalThis.requirePlugin; }
+});
+
+test('刷新乱序与隐藏：旧请求、不可见页面及本地修改前的请求不得覆盖缓存', async () => {
+  const original = config.API_BASE;
+  config.API_BASE = 'https://ordering.test';
+  let revision = 0;
+  const waiting = [];
+  uiWx(options => {
+    if (options.url.endsWith('/sync')) options.success({ statusCode: 200, data: { revision: ++revision } });
+    else if (options.url.endsWith('/groups')) options.success({ statusCode: 200, data: { groups: [] } });
+    else waiting.push(options);
+  });
+  api.setToken('ordering-token');
+  const app = loadApp();
+  try {
+    const old = app.loadData(); await until(() => waiting.length === 1, '旧列表开始请求');
+    const newer = app.loadData(); await until(() => waiting.length === 2, '新列表开始请求');
+    waiting[1].success({ statusCode: 200, data: { tasks: [{ id: 2 }] } }); await newer;
+    waiting[0].success({ statusCode: 200, data: { tasks: [{ id: 1 }] } }); assert.equal(await old, null);
+    assert.equal(app.globalData.tasks[0].id, 2); assert.equal(app.globalData.revision, 2);
+    let visible = true;
+    const hidden = app.loadData(() => visible); await until(() => waiting.length === 3, '隐藏前请求');
+    visible = false;
+    waiting[2].success({ statusCode: 200, data: { tasks: [{ id: 3 }] } }); assert.equal(await hidden, null);
+    assert.equal(app.globalData.tasks[0].id, 2);
+    const beforeEdit = app.loadData(); await until(() => waiting.length === 4, '修改前请求');
+    app.dataChanged(); app.globalData.tasks = [{ id: 4 }];
+    waiting[3].success({ statusCode: 200, data: { tasks: [{ id: 3 }] } }); assert.equal(await beforeEdit, null);
+    assert.equal(app.globalData.tasks[0].id, 4);
+  } finally { config.API_BASE = original; }
+});
+
+test('保存中冻结提醒：迟到修改不能导致界面与已保存 UTC 不一致', async () => {
+  const original = config.API_BASE;
+  config.API_BASE = 'https://save-race.test';
+  let pending;
+  uiWx(options => {
+    if (options.url.endsWith('/auth/wechat')) options.success({ statusCode: 200, data: { reminderTemplateId: 'template' } });
+    else pending = options;
+  });
+  api.setToken('save-race-token');
+  const app = loadApp(); app.globalData.user = { id: 1 }; app.globalData.groups = [{ id: 1, name: '分组' }];
+  const item = { id: 8, title: '提醒', notes: '', priority: 'medium', remindAt: null };
+  app.globalData.tasks = [item];
+  try {
+    const page = pageInstance(loadPage('pages/edit/edit', app)); await page.onLoad({ id: '8' });
+    page.reminderHour();
+    const expected = { date: page.data.reminderDate, time: page.data.reminderTime };
+    const save = page.save(); assert.equal(page.data.busy, true);
+    page.onReminder({ currentTarget: { dataset: { field: 'reminderTime' } }, detail: { value: '23:59' } });
+    page.clearReminder(); page.reminderHour();
+    assert.deepEqual({ date: page.data.reminderDate, time: page.data.reminderTime }, expected);
+    pending.success({ statusCode: 200, data: { task: { ...item, ...pending.data } } }); await save;
+    assert.equal(page.data.savedRemindAt, pending.data.remindAt);
+    assert.equal(page.data.reminderDirty, false); assert.equal(page.data.busy, false);
+  } finally { config.API_BASE = original; }
+});
+
+test('语音生命周期：隐藏后迟到权限不启动录音，旧识别不修改页面', () => {
+  const original = config.API_BASE;
+  config.API_BASE = 'https://voice-lifecycle.test';
+  uiWx(() => assert.fail('无需发送请求'));
+  let settings, authorization, started = 0;
+  const manager = { start() { started++; }, stop() {} };
+  globalThis.requirePlugin = () => ({ getRecordRecognitionManager: () => manager });
+  wx.getSetting = options => { settings = options; };
+  wx.authorize = options => { authorization = options; };
+  const page = pageInstance(loadPage('voice/pages/entry/entry', loadApp())); page.onLoad();
+  try {
+    page.start(); page.onHide(); page.onShow();
+    settings.success({ authSetting: { 'scope.record': true } }); assert.equal(started, 0);
+    page.start(); settings.success({ authSetting: {} });
+    page.onHide(); page.onShow(); authorization.success(); assert.equal(started, 0);
+    manager.onRecognize({ result: '旧文字' }); manager.onStop({ result: '旧文字' });
+    assert.equal(page.data.text, ''); assert.equal(page.data.recording, false);
+  } finally { page.onUnload(); config.API_BASE = original; delete globalThis.requirePlugin; }
 });
