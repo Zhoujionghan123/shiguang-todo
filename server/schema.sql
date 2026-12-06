@@ -26,11 +26,13 @@ CREATE TABLE IF NOT EXISTS tasks (
   important BOOLEAN NOT NULL DEFAULT FALSE,
   start_date DATE NULL,
   due_date DATE NULL,
+  remind_at DATETIME(3) NULL,
   completed BOOLEAN NOT NULL DEFAULT FALSE,
   created_at DATETIME(3) NOT NULL,
   completed_at DATETIME(3) NULL,
   KEY tasks_user (user_id, id),
   KEY tasks_group (group_id),
+  KEY tasks_remind (remind_at),
   CONSTRAINT tasks_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT tasks_group_fk FOREIGN KEY (group_id) REFERENCES task_groups(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -57,4 +59,21 @@ CREATE TABLE IF NOT EXISTS wechat_tickets (
   openid VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   expires_at DATETIME(3) NOT NULL,
   KEY wechat_tickets_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sync_revisions (
+  user_id INT UNSIGNED NOT NULL PRIMARY KEY,
+  revision BIGINT UNSIGNED NOT NULL,
+  CONSTRAINT sync_revisions_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS wechat_reminders (
+  task_id INT UNSIGNED NOT NULL PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  openid VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  utc_offset SMALLINT NOT NULL,
+  revision BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  KEY wechat_reminders_user (user_id),
+  CONSTRAINT wechat_reminders_task_fk FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+  CONSTRAINT wechat_reminders_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

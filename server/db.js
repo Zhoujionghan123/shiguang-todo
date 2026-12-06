@@ -38,10 +38,27 @@ export async function createDatabasePool() {
 
   try {
     for (const statement of schema) await pool.query(statement);
+    await migrate(pool);
     return pool;
   } catch (error) {
     await pool.end();
     throw error;
+  }
+}
+
+// CREATE TABLE IF NOT EXISTS leaves older tables untouched, so columns added later are applied here.
+async function migrate(pool) {
+  const [columns] = await pool.query(
+    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tasks' AND COLUMN_NAME = 'remind_at'",
+  );
+  if (!columns.length) {
+    await pool.query('ALTER TABLE tasks ADD COLUMN remind_at DATETIME(3) NULL AFTER due_date, ADD KEY tasks_remind (remind_at)');
+  }
+  const [reminderColumns] = await pool.query(
+    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wechat_reminders' AND COLUMN_NAME = 'revision'",
+  );
+  if (!reminderColumns.length) {
+    await pool.query('ALTER TABLE wechat_reminders ADD COLUMN revision BIGINT UNSIGNED NOT NULL DEFAULT 1');
   }
 }
 

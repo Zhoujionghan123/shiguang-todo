@@ -31,3 +31,62 @@ export function createWechatLogin(config, request = fetch) {
     return { openid: result.openid };
   };
 }
+
+const STABLE_TOKEN = 'https://api.weixin.qq.com/cgi-bin/stable_token';
+const SUBSCRIBE_SEND = 'https://api.weixin.qq.com/cgi-bin/message/subscribe/send';
+const TOKEN_ERRORS = new Set([40001, 40014, 42001]);
+const RETRY_ERRORS = new Set([-1, 45009, 45011]);
+
+const pad = value => String(value).padStart(2, '0');
+// thing values are capped at 20 characters by WeChat.
+const thing = value => Array.from(value.replace(/\s+/g, ' ').trim() || '待办提醒').slice(0, 20).join('');
+
+export function reminderTime(date, utcOffset) {
+  const local = new Date(date.getTime() + utcOffset * 60000);
+  return `${local.getUTCFullYear()}年${local.getUTCMonth() + 1}月${local.getUTCDate()}日 ${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}`;
+}
+
+// Returns 'sent', 'drop' (permanent failure) or 'retry' (transient failure).
+export function createWechatNotifier(config, request = fetch) {
+  if (!config?.reminder) return null;
+  const { reminder } = config;
+  let cached = null;
+
+  async function accessToken() {
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    const response = await request(STABLE_TOKEN, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ grant_type: 'client_credential', appid: config.appId, secret: config.appSecret }),
+    });
+    if (!response.ok) throw new Error('access token unavailable');
+    const result = await response.json();
+    if (typeof result?.access_token !== 'string' || !result.access_token) throw new Error('access token unavailable');
+    cached = { value: result.access_token, expiresAt: Date.now() + Math.max(60, (result.expires_in || 7200) - 300) * 1000 };
+    return cached.value;
+  }
+
+  async function send({ openid, title, notes, remindAt, utcOffset }) {
+    const data = { [reminder.titleField]: { value: thing(title) }, [reminder.timeField]: { value: reminderTime(remindAt, utcOffset) } };
+    if (reminder.noteField) data[reminder.noteField] = { value: thing(notes || '点击查看待办详情') };
+    try {
+      const url = new URL(SUBSCRIBE_SEND);
+      url.search = new URLSearchParams({ access_token: await accessToken() }).toString();
+      const response = await request(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({ touser: openid, template_id: reminder.templateId, page: 'pages/tasks/tasks', miniprogram_state: reminder.state, lang: 'zh_CN', data }),
+      });
+      if (!response.ok) return 'retry';
+      const result = await response.json();
+      if (!Number.isInteger(result?.errcode)) return 'retry';
+      if (result.errcode === 0) return 'sent';
+      if (TOKEN_ERRORS.has(result.errcode)) { cached = null; return 'retry'; }
+      if (RETRY_ERRORS.has(result.errcode)) return 'retry';
+      // Declined subscriptions and invalid template data cannot succeed on retry.
+      return 'drop';
+    } catch {
+      return 'retry';
+    }
+  }
+
+  return { templateId: reminder.templateId, send };
+}

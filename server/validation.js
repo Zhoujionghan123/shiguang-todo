@@ -71,6 +71,23 @@ function dateOnly(value, label) {
   return value;
 }
 
+// Reminders are absolute instants, so each client converts them to its own time zone for display.
+function instant(value, label) {
+  if (value === null) return null;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) {
+    fail(`${label}必须是带时区的 ISO 时间`);
+  }
+  dateOnly(value.slice(0, 10), label);
+  const [, hour, minute, second = '0', offsetHour = '0', offsetMinute = '0'] = value.match(/T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-](\d{2}):(\d{2}))$/);
+  if (Number(hour) > 23 || Number(minute) > 59 || Number(second) > 59 || Number(offsetHour) > 23 || Number(offsetMinute) > 59) {
+    fail(`${label}不是有效时间`);
+  }
+  const date = new Date(value);
+  const year = date.getUTCFullYear();
+  if (!Number.isFinite(date.getTime()) || year < 2000 || year > 9998) fail(`${label}不是有效时间`);
+  return date;
+}
+
 function boolean(value, label) {
   if (typeof value !== 'boolean') fail(`${label}必须是布尔值`);
   return value;
@@ -87,12 +104,12 @@ export function groupInput(body, existing) {
 }
 
 export function taskInput(body, existing) {
-  const fields = ['title', 'notes', 'groupId', 'priority', 'important', 'startDate', 'dueDate'];
+  const fields = ['title', 'notes', 'groupId', 'priority', 'important', 'startDate', 'dueDate', 'remindAt'];
   if (existing) fields.push('completed');
   bodyFields(body, fields, { partial: !!existing });
   const merged = {
     notes: '', groupId: null, priority: 'medium', important: false,
-    startDate: null, dueDate: null, completed: false,
+    startDate: null, dueDate: null, remindAt: null, completed: false,
     ...existing, ...body,
   };
   const task = {
@@ -103,6 +120,7 @@ export function taskInput(body, existing) {
     important: boolean(merged.important, '重要标记'),
     startDate: dateOnly(merged.startDate, '开始日期'),
     dueDate: dateOnly(merged.dueDate, '截止日期'),
+    remindAt: instant(merged.remindAt, '提醒时间'),
     completed: boolean(merged.completed, '完成状态'),
   };
   if (!['high', 'medium', 'low'].includes(task.priority)) fail('优先级须为 high、medium 或 low');
@@ -130,6 +148,7 @@ export function publicTask(row) {
     important: Boolean(row.important),
     startDate: row.start_date,
     dueDate: row.due_date,
+    remindAt: row.remind_at ? row.remind_at.toISOString() : null,
     completed: Boolean(row.completed),
     createdAt: row.created_at.toISOString(),
     completedAt: row.completed_at ? row.completed_at.toISOString() : null,

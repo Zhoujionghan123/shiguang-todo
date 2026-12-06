@@ -72,7 +72,32 @@ export function validateWechatConfig(value) {
   if (!appId && !appSecret) return null;
   if (!/^wx[0-9a-f]{16}$/i.test(appId)) throw new Error('wechat.appId 应为 wx 开头的 18 位小程序 AppID');
   if (!/^[0-9a-f]{32}$/i.test(appSecret)) throw new Error('wechat.appSecret 应为 32 位小程序 AppSecret');
-  return { appId, appSecret };
+  return { appId, appSecret, reminder: validateReminderConfig(value.reminder) };
+}
+
+const FIELD_PATTERN = /^[a-z_]+\d+$/;
+
+// Field keys come from the subscribe template chosen in the mini program console, such as thing1 and time2.
+function validateReminderConfig(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('wechat.reminder 必须是对象或 null');
+  const templateId = typeof value.templateId === 'string' ? value.templateId.trim() : '';
+  if (!templateId) return null;
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(templateId)) throw new Error('wechat.reminder.templateId 不是有效的订阅消息模板 ID');
+  const field = (name, fallback) => {
+    const key = value[name] === undefined || value[name] === '' ? fallback : value[name];
+    if (key === null && name === 'noteField') return null;
+    if (typeof key !== 'string' || !FIELD_PATTERN.test(key)) throw new Error(`wechat.reminder.${name} 应为模板字段名，例如 thing1、time2`);
+    return key;
+  };
+  const state = value.state === undefined || value.state === '' ? 'formal' : value.state;
+  if (!['formal', 'trial', 'developer'].includes(state)) throw new Error('wechat.reminder.state 只能为 formal、trial 或 developer');
+  const titleField = field('titleField', 'thing1');
+  const timeField = field('timeField', 'time2');
+  const noteField = field('noteField', null);
+  const fields = [titleField, timeField, noteField].filter(key => key !== null);
+  if (new Set(fields).size !== fields.length) throw new Error('wechat.reminder 模板字段名不能重复');
+  return { templateId, state, titleField, timeField, noteField };
 }
 
 export function validateServerConfig(value) {
@@ -133,7 +158,13 @@ export function loadServerConfig(root = new URL('../', import.meta.url), environ
       trustProxy: env.TRUST_PROXY && env.TRUST_PROXY.toLowerCase() !== 'false' ? env.TRUST_PROXY : false,
       tls: env.TLS_CERT_FILE || env.TLS_KEY_FILE ? { certFile: env.TLS_CERT_FILE, keyFile: env.TLS_KEY_FILE } : null,
     },
-    wechat: { appId: env.WECHAT_APP_ID, appSecret: env.WECHAT_APP_SECRET },
+    wechat: {
+      appId: env.WECHAT_APP_ID, appSecret: env.WECHAT_APP_SECRET,
+      reminder: {
+        templateId: env.WECHAT_REMINDER_TEMPLATE_ID, state: env.WECHAT_REMINDER_STATE,
+        titleField: env.WECHAT_REMINDER_TITLE_FIELD, timeField: env.WECHAT_REMINDER_TIME_FIELD, noteField: env.WECHAT_REMINDER_NOTE_FIELD,
+      },
+    },
   });
 }
 

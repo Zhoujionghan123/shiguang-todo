@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { createDatabasePool, transaction } from './db.js';
 import { serverConfig, validateNetworkConfig } from './config.js';
-import { createWechatLogin } from './wechat.js';
+import { createWechatLogin, createWechatNotifier } from './wechat.js';
 import {
   HttpError, fail, bodyFields, text, emailAddress, passwordText, resourceId,
   groupInput, taskInput, publicUser, publicGroup, publicTask,
@@ -25,6 +25,19 @@ const DEFAULT_GROUPS = [
 const DIST_PATH = fileURLToPath(new URL('../dist/', import.meta.url));
 const WECHAT_TICKET_LIFETIME_MS = 10 * 60 * 1000;
 const TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const REMINDER_INTERVAL_MS = 30 * 1000;
+
+// Every data change bumps the owner's revision so other devices know to reload.
+async function bumpRevision(connection, userId) {
+  await connection.execute(
+    'INSERT INTO sync_revisions (user_id, revision) VALUES (?, 1) ON DUPLICATE KEY UPDATE revision = revision + 1', [userId],
+  );
+}
+
+function utcOffset(value) {
+  if (!Number.isInteger(value) || value < -840 || value > 840) fail('时区偏移无效');
+  return value;
+}
 
 async function ownedGroup(connection, userId, id) {
   const [rows] = await connection.execute(
@@ -80,7 +93,7 @@ async function bindWechat(connection, userId, openid) {
   }
 }
 
-function createApp(pool, dummyPasswordHash, network, wechatLogin) {
+function createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', network.trustProxy);
@@ -200,7 +213,7 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin) {
 
   app.get('/api/auth/wechat', requireAuth, async (req, res) => {
     const [rows] = await pool.execute('SELECT 1 FROM wechat_identities WHERE user_id = ? LIMIT 1', [req.auth.user.id]);
-    res.json({ available: wechatLogin !== null, bound: rows.length > 0 });
+    res.json({ available: wechatLogin !== null, bound: rows.length > 0, reminderTemplateId: wechatLogin && wechatNotifier ? wechatNotifier.templateId : null });
   });
 
   app.delete('/api/auth/wechat', requireAuth, async (req, res) => {
@@ -219,7 +232,12 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin) {
     res.json({ ok: true });
   });
 
-  app.use(['/api/groups', '/api/tasks'], requireAuth);
+  app.use(['/api/groups', '/api/tasks', '/api/sync'], requireAuth);
+
+  app.get('/api/sync', async (req, res) => {
+    const [rows] = await pool.execute('SELECT revision FROM sync_revisions WHERE user_id = ?', [req.auth.user.id]);
+    res.json({ revision: rows[0] ? Number(rows[0].revision) : 0 });
+  });
 
   app.get('/api/groups', async (req, res) => {
     const [rows] = await pool.execute('SELECT id, name, color FROM task_groups WHERE user_id = ? ORDER BY id', [req.auth.user.id]);
@@ -228,11 +246,15 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin) {
 
   app.post('/api/groups', async (req, res) => {
     const input = groupInput(req.body);
-    const [result] = await pool.execute(
-      'INSERT INTO task_groups (user_id, name, color) VALUES (?, ?, ?)',
-      [req.auth.user.id, input.name, input.color],
-    );
-    res.status(201).json({ group: { id: Number(result.insertId), ...input } });
+    const id = await transaction(pool, async (connection) => {
+      const [result] = await connection.execute(
+        'INSERT INTO task_groups (user_id, name, color) VALUES (?, ?, ?)',
+        [req.auth.user.id, input.name, input.color],
+      );
+      await bumpRevision(connection, req.auth.user.id);
+      return Number(result.insertId);
+    });
+    res.status(201).json({ group: { id, ...input } });
   });
 
   app.patch('/api/groups/:id', async (req, res) => {
@@ -245,6 +267,7 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin) {
         'UPDATE task_groups SET name = ?, color = ? WHERE user_id = ? AND id = ?',
         [input.name, input.color, req.auth.user.id, id],
       );
+      await bumpRevision(connection, req.auth.user.id);
       return { id, ...input };
     });
     res.json({ group });
@@ -256,6 +279,7 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin) {
       if (!await ownedGroup(connection, req.auth.user.id, id)) fail('分组不存在', 404);
       await connection.execute('UPDATE tasks SET group_id = NULL WHERE user_id = ? AND group_id = ?', [req.auth.user.id, id]);
       await connection.execute('DELETE FROM task_groups WHERE user_id = ? AND id = ?', [req.auth.user.id, id]);
+      await bumpRevision(connection, req.auth.user.id);
     });
     res.json({ ok: true });
   });
@@ -271,10 +295,11 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin) {
       await checkTaskGroup(connection, req.auth.user.id, input.groupId);
       const [result] = await connection.execute(
         `INSERT INTO tasks
-         (user_id, title, notes, group_id, priority, important, start_date, due_date, completed, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, FALSE, UTC_TIMESTAMP(3))`,
-        [req.auth.user.id, input.title, input.notes, input.groupId, input.priority, input.important, input.startDate, input.dueDate],
+         (user_id, title, notes, group_id, priority, important, start_date, due_date, remind_at, completed, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, UTC_TIMESTAMP(3))`,
+        [req.auth.user.id, input.title, input.notes, input.groupId, input.priority, input.important, input.startDate, input.dueDate, input.remindAt],
       );
+      await bumpRevision(connection, req.auth.user.id);
       const [rows] = await connection.execute('SELECT * FROM tasks WHERE user_id = ? AND id = ?', [req.auth.user.id, result.insertId]);
       return publicTask(rows[0]);
     });
@@ -293,10 +318,11 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin) {
       const completedAt = input.completed ? (rows[0].completed_at || new Date()) : null;
       await connection.execute(
         `UPDATE tasks SET title = ?, notes = ?, group_id = ?, priority = ?, important = ?,
-         start_date = ?, due_date = ?, completed = ?, completed_at = ? WHERE user_id = ? AND id = ?`,
+         start_date = ?, due_date = ?, remind_at = ?, completed = ?, completed_at = ? WHERE user_id = ? AND id = ?`,
         [input.title, input.notes, input.groupId, input.priority, input.important,
-          input.startDate, input.dueDate, input.completed, completedAt, req.auth.user.id, id],
+          input.startDate, input.dueDate, input.remindAt, input.completed, completedAt, req.auth.user.id, id],
       );
+      await bumpRevision(connection, req.auth.user.id);
       const [updated] = await connection.execute('SELECT * FROM tasks WHERE user_id = ? AND id = ?', [req.auth.user.id, id]);
       return publicTask(updated[0]);
     });
@@ -305,8 +331,35 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin) {
 
   app.delete('/api/tasks/:id', async (req, res) => {
     const id = resourceId(req.params.id);
-    const [result] = await pool.execute('DELETE FROM tasks WHERE user_id = ? AND id = ?', [req.auth.user.id, id]);
-    if (result.affectedRows === 0) fail('任务不存在', 404);
+    await transaction(pool, async (connection) => {
+      const [result] = await connection.execute('DELETE FROM tasks WHERE user_id = ? AND id = ?', [req.auth.user.id, id]);
+      if (result.affectedRows === 0) fail('任务不存在', 404);
+      await bumpRevision(connection, req.auth.user.id);
+    });
+    res.json({ ok: true });
+  });
+
+  // Each WeChat subscription authorises exactly one message, so the mini program renews it whenever a reminder is set.
+  app.post('/api/tasks/:id/wechat-reminder', ipRateLimit({ maximum: 60, windowMs: 15 * 60 * 1000 }), async (req, res) => {
+    const id = resourceId(req.params.id);
+    const body = bodyFields(req.body, ['code', 'utcOffset']);
+    const offset = utcOffset(body.utcOffset);
+    const code = wechatCode(body.code);
+    if (!wechatLogin || !wechatNotifier) fail('服务端尚未配置小程序订阅提醒', 503);
+    const [rows] = await pool.execute('SELECT id FROM tasks WHERE user_id = ? AND id = ?', [req.auth.user.id, id]);
+    if (!rows[0]) fail('任务不存在', 404);
+    const { openid } = await wechatLogin(code);
+    try {
+      await pool.execute(
+        `INSERT INTO wechat_reminders (task_id, user_id, openid, utc_offset) VALUES (?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE openid = ?, utc_offset = ?, revision = revision + 1`,
+        [id, req.auth.user.id, openid, offset, openid, offset],
+      );
+    } catch (error) {
+      // The task can be deleted from another device while WeChat is being called.
+      if (error.code === 'ER_NO_REFERENCED_ROW_2') fail('任务不存在', 404);
+      throw error;
+    }
     res.json({ ok: true });
   });
 
@@ -341,6 +394,57 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin) {
 
 class StartupError extends Error {}
 
+// Reminders more than an hour overdue (for example after downtime) are skipped instead of arriving late.
+function createReminderSender(pool, notifier) {
+  let running = null;
+  async function run() {
+    const connection = await pool.getConnection();
+    let locked = false;
+    const lockName = "CONCAT('shiguang-reminders:', LEFT(SHA2(DATABASE(), 256), 40))";
+    try {
+      const [locks] = await connection.query(`SELECT GET_LOCK(${lockName}, 0) AS acquired`);
+      locked = locks[0].acquired === 1;
+      if (!locked) return 0;
+      const [candidates] = await connection.execute(
+        `SELECT r.task_id FROM wechat_reminders r INNER JOIN tasks t ON t.id = r.task_id AND t.user_id = r.user_id
+         WHERE t.completed = FALSE AND t.remind_at <= UTC_TIMESTAMP(3) AND t.remind_at > UTC_TIMESTAMP(3) - INTERVAL 1 HOUR
+         ORDER BY t.remind_at, r.task_id LIMIT 100`,
+      );
+      let sent = 0;
+      for (const candidate of candidates) {
+        const [rows] = await connection.execute(
+          `SELECT r.task_id, r.revision, r.openid, r.utc_offset, t.title, t.notes, t.remind_at
+           FROM wechat_reminders r INNER JOIN tasks t ON t.id = r.task_id AND t.user_id = r.user_id
+           WHERE r.task_id = ? AND t.completed = FALSE AND t.remind_at <= UTC_TIMESTAMP(3)
+             AND t.remind_at > UTC_TIMESTAMP(3) - INTERVAL 1 HOUR`, [candidate.task_id],
+        );
+        const row = rows[0];
+        if (!row) continue;
+        const outcome = await notifier.send({
+          openid: row.openid, title: row.title, notes: row.notes, remindAt: row.remind_at, utcOffset: row.utc_offset,
+        });
+        if (outcome === 'retry') continue;
+        if (outcome === 'sent') sent += 1;
+        await connection.execute('DELETE FROM wechat_reminders WHERE task_id = ? AND revision = ?', [row.task_id, row.revision]);
+      }
+      return sent;
+    } finally {
+      try {
+        if (locked) await connection.query(`SELECT RELEASE_LOCK(${lockName})`);
+      } catch (error) {
+        connection.destroy();
+        throw error;
+      } finally {
+        connection.release();
+      }
+    }
+  }
+  return () => {
+    running ??= run().finally(() => { running = null; });
+    return running;
+  };
+}
+
 function readTLS(tls) {
   if (!tls) return null;
   try {
@@ -350,13 +454,13 @@ function readTLS(tls) {
   }
 }
 
-async function listenServer(port, network, wechatLogin) {
+async function listenServer(port, network, wechatLogin, wechatNotifier) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('端口须为 0 至 65535 的整数');
   const credentials = readTLS(network.tls);
   const pool = await createDatabasePool();
   try {
     const dummyPasswordHash = await hashPassword(randomBytes(32).toString('hex'));
-    const app = createApp(pool, dummyPasswordHash, network, wechatLogin);
+    const app = createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier);
     const server = await new Promise((resolveServer, reject) => {
       const listener = credentials ? createHttpsServer(credentials, app) : app;
       const created = listener.listen(port, network.host);
@@ -366,7 +470,14 @@ async function listenServer(port, network, wechatLogin) {
         resolveServer(created);
       });
     });
-    return { server, pool, network };
+    const sendDueReminders = wechatLogin && wechatNotifier ? createReminderSender(pool, wechatNotifier) : async () => 0;
+    if (wechatLogin && wechatNotifier) {
+      // Tick failures (for example MySQL restarting) are retried on the next interval.
+      const timer = setInterval(() => { sendDueReminders().catch(() => {}); }, REMINDER_INTERVAL_MS);
+      timer.unref();
+      server.once('close', () => clearInterval(timer));
+    }
+    return { server, pool, network, sendDueReminders };
   } catch (error) {
     await pool.end();
     throw error;
@@ -387,19 +498,23 @@ function networkOptions(overrides) {
   }
 }
 
-// Tests inject wechatLogin; null disables WeChat login regardless of configuration.
+// Tests inject wechatLogin and wechatNotifier; null disables them regardless of configuration.
 function wechatOption(wechatLogin) {
   return wechatLogin === undefined ? createWechatLogin(serverConfig.wechat) : wechatLogin;
 }
 
-export async function startServer({ port = serverConfig.port, wechatLogin, ...overrides } = {}) {
-  return listenServer(port, networkOptions(overrides), wechatOption(wechatLogin));
+function notifierOption(wechatNotifier) {
+  return wechatNotifier === undefined ? createWechatNotifier(serverConfig.wechat) : wechatNotifier;
+}
+
+export async function startServer({ port = serverConfig.port, wechatLogin, wechatNotifier, ...overrides } = {}) {
+  return listenServer(port, networkOptions(overrides), wechatOption(wechatLogin), notifierOption(wechatNotifier));
 }
 
 // Inside a container the published port mapping decides exposure, so always bind every interface.
-export function startContainerServer({ port = serverConfig.port, wechatLogin, ...overrides } = {}) {
+export function startContainerServer({ port = serverConfig.port, wechatLogin, wechatNotifier, ...overrides } = {}) {
   const network = networkOptions({ ...overrides, host: '127.0.0.1' });
-  return listenServer(port, { ...network, host: '0.0.0.0' }, wechatOption(wechatLogin));
+  return listenServer(port, { ...network, host: '0.0.0.0' }, wechatOption(wechatLogin), notifierOption(wechatNotifier));
 }
 
 function describeAddresses(server, network) {
@@ -410,6 +525,7 @@ function describeAddresses(server, network) {
   for (const host of network.allowedHosts) lines.push(`  远程客户端可连接：${scheme}://${urlHost(host)}:${port}`);
   if (!network.tls && network.allowedHosts.length) lines.push('  当前为 HTTP 明文传输，仅建议在可信局域网使用；公网请配置 HTTPS。');
   if (serverConfig.wechat) lines.push('  微信小程序登录已启用。');
+  if (serverConfig.wechat?.reminder) lines.push('  小程序订阅提醒已启用。');
   return lines;
 }
 

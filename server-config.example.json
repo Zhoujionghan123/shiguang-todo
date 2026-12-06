@@ -15,6 +15,13 @@
   },
   "wechat": {
     "appId": "",
-    "appSecret": ""
+    "appSecret": "",
+    "reminder": {
+      "templateId": "",
+      "titleField": "thing1",
+      "timeField": "time2",
+      "noteField": null,
+      "state": "formal"
+    }
   }
 }
