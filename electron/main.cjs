@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, dialog, Menu, Tray, ipcMain, screen, net, nativeImage } = require('electron')
+const { app, BrowserWindow, globalShortcut, dialog, Menu, Tray, ipcMain, screen, net, nativeImage, Notification } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
@@ -329,6 +329,15 @@ function registerDesktopIPC() {
     savePreferences()
     return preferences.pinned
   })
+  ipcMain.handle('desktop:notify', (event, title, body) => {
+    requireSender(event)
+    if (typeof title !== 'string' || typeof body !== 'string' || !title || title.length > 100 || body.length > 300) throw new TypeError('提醒内容无效')
+    if (!Notification.isSupported()) return false
+    const notification = new Notification({ title, body, icon: iconPath })
+    notification.on('click', revealCurrentMode)
+    notification.show()
+    return true
+  })
   ipcMain.handle('desktop:minimize', event => {
     requireSender(event, true).minimize()
   })
@@ -501,6 +510,8 @@ if (lock) {
     savePreferences()
   })
   app.whenReady().then(async () => {
+    // Windows only shows toast notifications for an app with an explicit AppUserModelID.
+    if (process.platform === 'win32') app.setAppUserModelId('com.shiguang.todo')
     try {
       readPreferences()
       if (quitting) return
