@@ -30,7 +30,9 @@
     "test:ui": "playwright test"
   },
   "dependencies": {
+    "@capacitor-community/speech-recognition": "^8.0.0",
     "@capacitor/core": "^9.1.0",
+    "@capacitor/local-notifications": "^9.0.0",
     "@capacitor/preferences": "^9.0.2",
     "bcryptjs": "^3.0.2",
     "cookie-parser": "^1.4.7",

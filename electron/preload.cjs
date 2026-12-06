@@ -17,6 +17,7 @@ if (process.argv.includes('--shiguang-connection')) {
     if (typeof value !== 'boolean') return Promise.reject(new TypeError('置顶状态必须是布尔值'))
     return ipcRenderer.invoke('desktop:set-pinned', value)
   },
+  notify: (title, body) => ipcRenderer.invoke('desktop:notify', String(title), String(body)),
   minimize: () => ipcRenderer.invoke('desktop:minimize'),
   closeWidget: () => ipcRenderer.invoke('desktop:close-widget'),
   onQuickAdd: callback => {

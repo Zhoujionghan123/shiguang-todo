@@ -10,6 +10,7 @@ export interface Task {
   important: boolean
   startDate: string | null
   dueDate: string | null
+  remindAt: string | null
   completed: boolean
   createdAt: string
   completedAt: string | null
@@ -38,4 +39,23 @@ export function dueLabel(date: string | null): string {
   if (date === addDays(today, 1)) return '明天'
   if (date === addDays(today, -1)) return '昨天'
   return `${parseDate(date).getMonth() + 1}月${parseDate(date).getDate()}日`
+}
+const pad = (n: number) => String(n).padStart(2, '0')
+// remindAt is an absolute UTC instant; datetime-local inputs work in the device's own time zone.
+export const toLocalInput = (iso: string | null) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+export const fromLocalInput = (value: string) => value ? new Date(value).toISOString() : null
+export function reminderLabel(iso: string) {
+  const d = new Date(iso)
+  return `${dueLabel(localDate(d))} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+// Spoken text has no separator after 今天/明天/后天 and ends with sentence punctuation, so voice parsing is looser.
+export function parseQuick(text: string, today: string, spoken = false) {
+  const value = spoken ? text.trim().replace(/[。.！!？?，,\s]+$/u, '') : text.trim()
+  const match = value.match(spoken ? /^(今天|明天|后天)[\s，,:：]*(.+)$/ : /^(今天|明天|后天)[\s，,:：]+(.+)$/)
+  if (!match) return { title: value, dueDate: null as string | null }
+  return { title: match[2].trim(), dueDate: addDays(today, match[1] === '今天' ? 0 : match[1] === '明天' ? 1 : 2) }
 }

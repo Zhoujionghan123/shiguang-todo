@@ -9,6 +9,7 @@ const SERVER_KEY = 'shiguang.server'
 const TOKEN_KEY = 'shiguang.token'
 let serverOrigin = ''
 let sessionToken: string | null = null
+let tokenWrite: Promise<void> = Promise.resolve()
 
 export async function loadNativeConnection() {
   if (!isNativeApp) return
@@ -21,8 +22,11 @@ export const serverAddress = () => serverOrigin
 
 async function storeToken(token: string | null) {
   sessionToken = token
-  if (token) await Preferences.set({ key: TOKEN_KEY, value: token })
-  else await Preferences.remove({ key: TOKEN_KEY })
+  tokenWrite = tokenWrite.catch(() => {}).then(async () => {
+    if (token) await Preferences.set({ key: TOKEN_KEY, value: token })
+    else await Preferences.remove({ key: TOKEN_KEY })
+  })
+  await tokenWrite
 }
 
 export function normalizeServerAddress(input: string) {
@@ -37,12 +41,15 @@ export function normalizeServerAddress(input: string) {
 
 export async function connectServer(input: string) {
   const origin = normalizeServerAddress(input)
+  if (origin === serverOrigin) return
   let health: { service?: string } | null = null
   try {
     const response = await fetch(`${origin}/api/health`, { credentials: 'omit', signal: AbortSignal.timeout(10000) })
+    if (!response.ok) throw new Error('Health check failed')
     health = await response.json()
   } catch { throw new Error('无法连接该服务器，请检查地址、网络与 HTTPS 证书') }
   if (health?.service !== 'shiguang-todo') throw new Error('该地址不是拾光待办服务端')
+  invalidateSessionRequests()
   await storeToken(null)
   await Preferences.set({ key: SERVER_KEY, value: origin })
   serverOrigin = origin
@@ -65,15 +72,17 @@ export class ApiError extends Error {
 }
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const version = sessionVersion
+  const origin = serverOrigin
   if (isNativeApp && !serverOrigin) throw new ApiError('请先设置服务器地址', 0)
   const tokenHeaders: Record<string, string> = isNativeApp ? { 'X-Shiguang-Auth': 'token', ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}) } : {}
-  const response = await fetch(`${serverOrigin}/api${path}`, {
+  const response = await fetch(`${origin}/api${path}`, {
     credentials: isNativeApp ? 'omit' : 'same-origin',
     ...options,
     headers: { 'Content-Type': 'application/json', ...tokenHeaders, ...options.headers },
   }).catch(() => undefined)
-  if (isNativeApp && path === '/auth/logout') await storeToken(null)
   const body = response ? await response.json().catch(() => null) : null
+  if (version !== sessionVersion || origin !== serverOrigin) throw new ApiError('会话或服务器已更改，请重新操作', 0)
+  if (isNativeApp && path === '/auth/logout') await storeToken(null)
   if (!response || !body) throw new ApiError('服务暂时不可用，请检查服务端是否已启动及网络连接', response?.status ?? 0)
   if (!response.ok) {
     if (response.status === 401 && isNativeApp && !['/auth/login', '/auth/register'].includes(path)) await storeToken(null)
@@ -84,6 +93,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     await storeToken(body.token)
     delete body.token
   }
+  if (version !== sessionVersion || origin !== serverOrigin) throw new ApiError('会话或服务器已更改，请重新操作', 0)
   if (['POST', 'PATCH', 'DELETE'].includes(options.method || 'GET')) {
     changes.postMessage(path.startsWith('/auth/') ? 'auth' : 'data')
   }
