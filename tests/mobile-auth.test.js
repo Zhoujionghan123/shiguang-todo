@@ -135,7 +135,7 @@ test('微信登录：未配置返回 503，未绑定发放一次性票据，密�
     const bound = await call('POST', '/api/auth/login', { headers: tokenMode, body: { email: address, password: PASSWORD, wechatTicket: first.body.bindTicket } });
     assert.equal(bound.body.user.id, owner.body.user.id);
     await call('POST', '/api/auth/login', { headers: tokenMode, body: { email: address, password: PASSWORD, wechatTicket: first.body.bindTicket }, status: 400 });
-    assert.deepEqual((await call('GET', '/api/auth/wechat', { token: bound.body.token })).body, { available: true, bound: true });
+    assert.deepEqual((await call('GET', '/api/auth/wechat', { token: bound.body.token })).body, { available: true, bound: true, reminderTemplateId: null });
 
     const direct = await call('POST', '/api/auth/wechat', { body: { code: 'code-first' } });
     assert.equal(direct.body.user.id, owner.body.user.id);
@@ -163,7 +163,7 @@ test('微信登录：未配置返回 503，未绑定发放一次性票据，密�
     assert.equal((await call('POST', '/api/auth/wechat', { body: { code: 'code-second' } })).body.user.id, owner.body.user.id, '改绑失败时保留原绑定');
 
     await call('DELETE', '/api/auth/wechat', { token: direct.body.token });
-    assert.deepEqual((await call('GET', '/api/auth/wechat', { token: direct.body.token })).body, { available: true, bound: false });
+    assert.deepEqual((await call('GET', '/api/auth/wechat', { token: direct.body.token })).body, { available: true, bound: false, reminderTemplateId: null });
     assert.ok((await call('POST', '/api/auth/wechat', { body: { code: 'code-second' } })).body.bindTicket);
     await call('GET', '/api/auth/wechat', { status: 401 });
   });
