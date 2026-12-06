@@ -29,11 +29,12 @@
   </view>
 
   <view class="card">
-    <view class="row between item">
-      <text>服务器</text>
-      <text class="state server">{{server}}</text>
-    </view>
-    <view class="subtitle">服务器地址在 miniprogram/config.js 中配置，数据保存在你自己的服务器上。</view>
+    <text class="label">服务器 HTTPS 地址</text>
+    <input class="input" value="{{server}}" placeholder="https://你的服务器域名" maxlength="253" bindinput="onServer" bindconfirm="connectServer" />
+    <view class="server-hint">数据保存在你自己的服务器。仅接受根地址；验证成功后才切换，失败保留原连接。同地址不退出，换服需重新登录。新域名须加入微信后台 request 合法域名。</view>
+    <view class="error" wx:if="{{serverError}}">{{serverError}}</view>
+    <view class="server-hint" wx:if="{{serverNotice}}">{{serverNotice}}</view>
+    <button class="btn btn-plain" disabled="{{busy || connecting}}" loading="{{connecting}}" bindtap="connectServer">验证并连接</button>
   </view>
 
   <button class="btn btn-danger" bindtap="logout">退出登录</button>

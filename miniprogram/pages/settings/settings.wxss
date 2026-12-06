@@ -2,7 +2,7 @@
 .avatar { width: 96rpx; height: 96rpx; border-radius: 50%; background: var(--accent); color: #fff; font-size: 40rpx; display: flex; align-items: center; justify-content: center; margin-right: 24rpx; flex-shrink: 0; }
 .item { padding: 4rpx 0 8rpx; }
 .state { color: var(--muted); font-size: 26rpx; }
-.server { max-width: 420rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-hint { font-size: 24rpx; color: #596272; margin-top: 16rpx; line-height: 1.6; }
 .actions { margin-top: 8rpx; }
 .half { flex: 1; }
 .half + .half { margin-left: 20rpx; }
