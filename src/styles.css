@@ -223,7 +223,7 @@
 .input-icon input::placeholder{font-size:14px}
 .auth-submit{font-size:14px;background:var(--accent)}
 .auth-submit:hover:not(:disabled){background:var(--accent-dark)}
-.auth-server{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;margin-top:18px;padding:0 12px;border:1px dashed #e1e8d6;border-radius:8px;font-size:12px;color:var(--secondary);background:transparent;transition:border-color .15s,background .15s}.auth-server>b{font-weight:500;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.auth-server>svg{color:#bac8a9;flex:none}.auth-server>svg:last-of-type{margin-left:8px}.auth-server-action{color:#c08b68}.auth-server:hover{border-color:#cfdabf;background:#f6f8f1}.auth-server:focus-visible{outline:2px solid #cba383;outline-offset:2px}
+.auth-server{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;margin-top:18px;padding:0 12px;border:1px dashed #e1e8d6;border-radius:8px;font-size:12px;color:var(--secondary);background:transparent;transition:border-color .15s,background .15s}.auth-server>b{font-weight:500;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.auth-server>svg{color:#bac8a9;flex:none}.auth-server>svg:last-of-type{margin-left:8px}.auth-server-action{color:#c08b68}.auth-server:hover{border-color:#cfdabf;background:#f6f8f1}.auth-server:focus-visible{outline:2px solid #cba383;outline-offset:2px}.auth-server-cancel{width:100%;min-height:44px;margin-top:10px;justify-content:center}
 .auth-bottom{line-height:1.7}
 
 /* 窄窗口：1040px 桌面保持双列象限；更窄窗口换行或局部滚动。 */
