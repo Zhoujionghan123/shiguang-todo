@@ -8,3 +8,7 @@
 .shortcut { font-size: 24rpx; padding: 6rpx 20rpx; border-radius: 999rpx; background: #f3f1ec; margin: 6rpx 12rpx 6rpx 0; }
 .shortcut.selected { background: var(--accent); color: #fff; }
 .switch-row { padding: 24rpx 0 8rpx; }
+.reminder-actions { display: flex; gap: 16rpx; margin-top: 16rpx; }
+.reminder-shortcut { margin: 0 !important; min-height: 88rpx; display: flex; align-items: center; background: #e9eef9; color: #3d5aa8; border-radius: 16rpx; }
+.reminder-hint { color: #596272; font-size: 26rpx; margin-top: 12rpx; line-height: 1.6; }
+.reminder-card { margin-top: 24rpx; }

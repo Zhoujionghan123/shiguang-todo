@@ -1,24 +1,24 @@
 <view class="container">
   <view class="card">
     <text class="label first">待办内容</text>
-    <input class="input" value="{{title}}" data-field="title" bindinput="onInput" placeholder="接下来，你想完成什么？" maxlength="200" focus="{{!id}}" />
+    <input disabled="{{busy || subscribing}}" class="input" value="{{title}}" data-field="title" bindinput="onInput" placeholder="接下来，你想完成什么？" maxlength="200" focus="{{!id}}" />
     <text class="label">备注（选填）</text>
-    <textarea class="textarea" value="{{notes}}" data-field="notes" bindinput="onInput" placeholder="补充想法、步骤或其他细节…" maxlength="5000" />
+    <textarea disabled="{{busy || subscribing}}" class="textarea" value="{{notes}}" data-field="notes" bindinput="onInput" placeholder="补充想法、步骤或其他细节…" maxlength="5000" />
 
     <text class="label">所属分组</text>
-    <picker range="{{groupNames}}" value="{{groupIndex}}" data-field="groupIndex" bindchange="onPicker"><view class="picker">{{groupNames[groupIndex]}}</view></picker>
+    <picker disabled="{{busy || subscribing}}" range="{{groupNames}}" value="{{groupIndex}}" data-field="groupIndex" bindchange="onPicker"><view class="picker">{{groupNames[groupIndex]}}</view></picker>
     <text class="label">优先级</text>
-    <picker range="{{priorityNames}}" value="{{priorityIndex}}" data-field="priorityIndex" bindchange="onPicker"><view class="picker">{{priorityNames[priorityIndex]}}</view></picker>
+    <picker disabled="{{busy || subscribing}}" range="{{priorityNames}}" value="{{priorityIndex}}" data-field="priorityIndex" bindchange="onPicker"><view class="picker">{{priorityNames[priorityIndex]}}</view></picker>
 
     <view class="dates">
       <view class="date">
         <text class="label">开始日期</text>
-        <picker mode="date" value="{{startDate}}" data-field="startDate" bindchange="onDate"><view class="picker">{{startDate || '未设置'}}</view></picker>
+        <picker disabled="{{busy || subscribing}}" mode="date" value="{{startDate}}" data-field="startDate" bindchange="onDate"><view class="picker">{{startDate || '未设置'}}</view></picker>
         <text class="clear" wx:if="{{startDate}}" data-field="startDate" bindtap="clearDate">清除</text>
       </view>
       <view class="date">
         <text class="label">截止日期</text>
-        <picker mode="date" value="{{dueDate}}" data-field="dueDate" bindchange="onDate"><view class="picker">{{dueDate || '未设置'}}</view></picker>
+        <picker disabled="{{busy || subscribing}}" mode="date" value="{{dueDate}}" data-field="dueDate" bindchange="onDate"><view class="picker">{{dueDate || '未设置'}}</view></picker>
         <text class="clear" wx:if="{{dueDate}}" data-field="dueDate" bindtap="clearDate">清除</text>
       </view>
     </view>
@@ -27,20 +27,39 @@
       <text wx:for="{{shortcuts}}" wx:key="name" class="shortcut {{dueDate === item.date ? 'selected' : ''}}" data-date="{{item.date}}" bindtap="pickDue">{{item.name}}</text>
     </view>
 
+    <text class="label">提醒时间（本机时区）</text>
+    <view class="dates">
+      <view class="date"><picker disabled="{{busy || subscribing}}" mode="date" value="{{reminderDate}}" data-field="reminderDate" bindchange="onReminder"><view class="picker">{{reminderDate || '选择日期'}}</view></picker></view>
+      <view class="date"><picker disabled="{{busy || subscribing}}" mode="time" value="{{reminderTime}}" data-field="reminderTime" bindchange="onReminder"><view class="picker">{{reminderTime || '选择时间'}}</view></picker></view>
+    </view>
+    <view class="reminder-actions">
+      <button size="mini" disabled="{{busy || subscribing}}" class="reminder-shortcut" bindtap="reminderHour">1 小时后</button>
+      <button size="mini" disabled="{{busy || subscribing}}" class="reminder-shortcut" bindtap="clearReminder">清除提醒</button>
+    </view>
+    <view class="reminder-hint">时间保存为 UTC，各设备按本地时区显示。仅保存时间不会自动获得微信通知权限。</view>
+
     <view class="row between switch-row">
       <view><view>这是一件重要的事</view><view class="subtitle">与长期目标相关，值得投入时间</view></view>
-      <switch checked="{{important}}" color="#3d5aa8" bindchange="onImportant" />
+      <switch disabled="{{busy || subscribing}}" checked="{{important}}" color="#3d5aa8" bindchange="onImportant" />
     </view>
     <view class="row between switch-row" wx:if="{{id}}">
       <view>已完成</view>
-      <switch checked="{{completed}}" color="#3d5aa8" bindchange="onCompleted" />
+      <switch disabled="{{busy || subscribing}}" checked="{{completed}}" color="#3d5aa8" bindchange="onCompleted" />
     </view>
     <view class="subtitle">高优先级，或在未来 2 天内到期的待办，会被自动标记为紧急。</view>
     <view class="error" wx:if="{{error}}">{{error}}</view>
   </view>
 
   <block wx:if="{{!loadFailed}}">
-    <button class="btn btn-primary" disabled="{{busy}}" loading="{{busy}}" bindtap="save">{{id ? '保存修改' : '添加待办'}}</button>
-    <button class="btn btn-danger" wx:if="{{id}}" disabled="{{busy}}" bindtap="remove">删除待办</button>
+    <button class="btn btn-primary" disabled="{{busy || subscribing}}" loading="{{busy}}" bindtap="save">{{id ? '保存修改' : '添加待办'}}</button>
+    <view class="card reminder-card" wx:if="{{savedRemindAt || savedNotice || subscriptionNotice}}">
+      <view class="reminder-hint" wx:if="{{savedNotice}}">{{savedNotice}}</view>
+      <view class="reminder-hint">微信订阅为一次性授权；无需绑定登录账户。提醒由服务器发送，小程序无需常驻后台。</view>
+      <button class="btn btn-plain" wx:if="{{id && savedRemindAt && !completed}}" disabled="{{busy || subscribing || reminderDirty || !reminderTemplateId}}" loading="{{subscribing}}" bindtap="enableReminder">开启微信提醒</button>
+      <view class="reminder-hint" wx:if="{{subscriptionNotice}}">{{subscriptionNotice}}</view>
+      <button class="btn btn-plain" wx:if="{{subscriptionSettings}}" bindtap="openReminderSettings">前往微信权限设置</button>
+      <button class="btn btn-plain" wx:if="{{savedNotice}}" bindtap="finish">完成，返回待办</button>
+    </view>
+    <button class="btn btn-danger" wx:if="{{id}}" disabled="{{busy || subscribing}}" bindtap="remove">删除待办</button>
   </block>
 </view>
