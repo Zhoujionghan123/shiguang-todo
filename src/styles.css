@@ -376,3 +376,39 @@ html{-webkit-text-size-adjust:100%}button{touch-action:manipulation}
   .color-picker>button{width:44px;height:44px}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+.reminder-pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#8a5a3f;background:#f8eee8;border-radius:999px;padding:2px 8px;white-space:nowrap;flex-shrink:0}
+.reminder-pill.past{color:var(--muted);background:#f0f2ec}
+.reminder-field>span{display:block}
+.reminder-input{position:relative;margin-top:9px}
+.reminder-input>svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#a3af93;pointer-events:none}
+.reminder-input>.text-input{width:100%;padding-left:38px;color:var(--text)}
+.reminder-shortcuts{margin:10px 0 0}
+.server-current{display:flex;align-items:center;gap:8px;margin:0 0 16px;padding:10px 12px;border-radius:8px;background:#f3f6ee;color:var(--secondary);font-size:13px}
+.server-current>b{margin-left:auto;color:var(--text);font-weight:600;overflow-wrap:anywhere;text-align:right}
+.quick-add>.voice-button{border-radius:50%;transition:background .15s,color .15s}
+.quick-add>.voice-button:hover:not(:disabled){color:var(--green);background:#eef2e6}
+.quick-add>.voice-button.listening{color:#fff;background:var(--accent);animation:voice-pulse 1.4s ease-out infinite}
+@keyframes voice-pulse{0%{box-shadow:0 0 0 0 #ad543759}100%{box-shadow:0 0 0 10px #ad543700}}
+
+@media(max-width:900px){
+  .app-shell .list-toolbar{padding:12px 12px 4px;gap:10px;border-bottom:0}
+  .app-shell .list-tabs{flex:1 1 100%;min-height:0;gap:4px;padding:4px;flex-wrap:nowrap;background:#eef2e7;border-radius:12px}
+  .app-shell .list-tabs button{flex:1;justify-content:center;min-height:44px;padding:0 10px;border-radius:9px;font-size:14px;font-weight:500;color:var(--secondary);transition:background .18s,color .18s,box-shadow .18s}
+  .app-shell .list-tabs button:active{background:#e3e9d9}
+  .app-shell .list-tabs button.active{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px #26352b14,0 2px 8px #26352b0f}
+  .app-shell .list-tabs button.active:after{display:none}
+  .app-shell .list-tabs button>span{min-width:20px;padding:0 6px;border-radius:999px;line-height:18px;font-size:12px;text-align:center;background:#dfe6d3;color:var(--secondary)}
+  .app-shell .list-tabs button.active>span{background:var(--green);color:#fff}
+  .app-shell .list-toolbar .sort-select{margin:0 0 0 auto}
+  .app-shell .list-tabs button:focus-visible,.mobile-nav>button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+  .mobile-nav{background:#fbfcf9f2;backdrop-filter:saturate(1.4) blur(12px);-webkit-backdrop-filter:saturate(1.4) blur(12px);box-shadow:0 -1px 0 #dfe5d5,0 -6px 20px #26352b0a;border-top:0}
+  .mobile-nav>button{gap:3px;font-size:12px;color:#66735f}
+  .mobile-nav>button>svg{box-sizing:content-box;padding:4px 16px;border-radius:999px;transition:background .18s,color .18s}
+  .mobile-nav>button.active{background:none;border-radius:0;color:var(--green);font-weight:600}
+  .mobile-nav>button.active>svg{background:#e3ebd5}
+}
+@media(max-width:380px){
+  .mobile-nav>button>svg{padding:4px 10px}
+  .app-shell .list-tabs button{padding:0 6px}
+}
