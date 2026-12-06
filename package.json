@@ -20,7 +20,7 @@
     "pack:mac:x64": "node scripts/pack-mac.mjs --x64",
     "pack:mac:arm64": "node scripts/pack-mac.mjs --arm64",
     "pack:server": "node scripts/pack-server.mjs",
-    "cap:sync": "npm run build && cap sync",
+    "cap:sync": "node scripts/restore-native-assets.mjs && npm run build && cap sync",
     "android:debug": "node scripts/build-android.mjs",
     "android:release": "node scripts/build-android.mjs --release",
     "ios:open": "npm run cap:sync && cap open ios",

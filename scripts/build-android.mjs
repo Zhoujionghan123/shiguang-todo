@@ -23,6 +23,7 @@ function run(command, args, cwd = root) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
+run('node', ['scripts/restore-native-assets.mjs', 'android']);
 run('npm', ['run', 'build']);
 run('npx', ['cap', 'sync', 'android']);
 run(windows ? 'gradlew.bat' : './gradlew', [release ? 'assembleRelease' : 'assembleDebug'], fileURLToPath(new URL('../android/', import.meta.url)));
