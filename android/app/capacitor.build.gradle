@@ -8,6 +8,8 @@ android {
 }
 
 dependencies {
+    implementation project(':capacitor-community-speech-recognition')
+    implementation project(':capacitor-local-notifications')
     implementation project(':capacitor-preferences')
 
 }
