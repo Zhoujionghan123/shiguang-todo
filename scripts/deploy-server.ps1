@@ -223,9 +223,11 @@ function Set-InteractiveConfig {
         }
         port = $servicePort
     }
-    # Remote-access settings are edited by hand; carry them over unchanged.
-    if ($null -ne $defaults.PSObject.Properties['network']) {
-        $candidate | Add-Member -NotePropertyName network -NotePropertyValue $defaults.network
+    # Remote-access and WeChat settings are edited by hand; carry them over unchanged.
+    foreach ($section in @('network', 'wechat')) {
+        if ($null -ne $defaults.PSObject.Properties[$section]) {
+            $candidate | Add-Member -NotePropertyName $section -NotePropertyValue $defaults.$section
+        }
     }
     Assert-Config -Config $candidate
     $candidate.mysql.port = Convert-ValidPort -Value $candidate.mysql.port -Label 'MySQL 端口'
