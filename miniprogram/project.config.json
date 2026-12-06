@@ -1,0 +1,17 @@
+{
+  "description": "拾光待办微信小程序。appid 为占位值，请在微信开发者工具中替换为你自己的 AppID。",
+  "appid": "touristappid",
+  "projectname": "shiguang-todo",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "./",
+  "libVersion": "3.4.0",
+  "setting": {
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": true,
+    "urlCheck": true
+  },
+  "packOptions": { "ignore": [{ "type": "file", "value": "package.json" }], "include": [] },
+  "editorSetting": { "tabIndent": "insertSpaces", "tabSize": 2 }
+}

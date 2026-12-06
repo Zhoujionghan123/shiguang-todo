@@ -1,0 +1,29 @@
+{
+  "pages": [
+    "pages/tasks/tasks",
+    "pages/login/login",
+    "pages/edit/edit",
+    "pages/groups/groups",
+    "pages/settings/settings"
+  ],
+  "window": {
+    "navigationBarTitleText": "拾光待办",
+    "navigationBarBackgroundColor": "#f6f4ef",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f6f4ef"
+  },
+  "tabBar": {
+    "color": "#8a8f98",
+    "selectedColor": "#3d5aa8",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/tasks/tasks", "text": "待办" },
+      { "pagePath": "pages/groups/groups", "text": "分组" },
+      { "pagePath": "pages/settings/settings", "text": "我的" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}
