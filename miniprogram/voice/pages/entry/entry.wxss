@@ -1,0 +1,4 @@
+.voice-hint { font-size: 26rpx; color: #596272; margin-top: 16rpx; line-height: 1.7; }
+.status { text-align: center; color: #3d5aa8; margin: 24rpx 0; font-size: 26rpx; }
+.transcript { height: 260rpx; }
+.btn { min-height: 88rpx; }

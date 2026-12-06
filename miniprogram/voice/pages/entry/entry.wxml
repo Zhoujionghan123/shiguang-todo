@@ -1,0 +1,14 @@
+<view class="container">
+  <view class="card">
+    <view class="title">说一句，记下来</view>
+    <view class="voice-hint">例如“明天提交方案”。识别后可修改，返回快捷输入后再点击添加，不会自动提交。</view>
+    <button class="btn btn-primary" wx:if="{{!recording}}" disabled="{{preparing}}" loading="{{preparing}}" bindtap="start">开始说话</button>
+    <button class="btn btn-primary" wx:else bindtap="stop">结束识别</button>
+    <view class="status">{{recording ? '正在听，请在一分钟内说完…' : '点击开始后才会使用麦克风'}}</view>
+    <textarea class="textarea transcript" value="{{text}}" disabled="{{recording}}" maxlength="200" placeholder="识别文字会显示在这里，也可手动输入" bindinput="onText" />
+    <view class="error" wx:if="{{error}}">{{error}}</view>
+    <button class="btn btn-plain" wx:if="{{needsSettings}}" bindtap="openSettings">前往麦克风权限设置</button>
+    <button class="btn btn-primary" disabled="{{recording || preparing || !text}}" bindtap="useText">使用文字，返回快捷输入</button>
+  </view>
+  <view class="voice-hint">此功能使用微信原生 WechatSI 语音识别服务，需在小程序后台申请并启用插件。仅在你主动点击后识别，不保存录音，也不会上传录音到待办服务器。请勿口述敏感信息。</view>
+</view>
