@@ -23,10 +23,49 @@ Page({
   },
 
   async onShow() {
+    this.stopSync()
+    this._visible = true
+    const show = this._showGeneration
+    const snapshot = api.context()
     try {
-      if (!await app.ensureLogin()) return
+      if (!await app.ensureLogin() || !this.isShown(show, snapshot)) return
       await this.refresh()
-    } catch (error) { this.setData({ loading: false, error: error.message }) }
+    } catch (error) {
+      if (this.isShown(show, snapshot)) this.setData({ loading: false, error: error.message })
+    } finally {
+      // A transient initial fetch failure is retried, rather than disabling sync for this visit.
+      if (this.isShown(show, snapshot) && (app.globalData.user || api.token())) this.startSync()
+    }
+  },
+
+  isShown(show, snapshot) { return this._visible && this._showGeneration === show && api.isCurrent(snapshot) },
+  startSync() {
+    if (!this._syncTimer) this._syncTimer = setInterval(() => this.syncTick(), 5000)
+  },
+  stopSync() {
+    if (this._syncTimer) clearInterval(this._syncTimer)
+    this._syncTimer = null
+    this._visible = false
+    this._refreshing = null
+    this._checking = false
+    this._showGeneration = (this._showGeneration || 0) + 1
+  },
+  onHide() { this.stopSync() },
+  onUnload() { this.stopSync() },
+
+  async syncTick() {
+    if (!this._visible || this._checking || this._refreshing) return
+    const snapshot = api.context(), show = this._showGeneration
+    this._checking = true
+    try {
+      if (!await app.ensureLogin() || !this.isShown(show, snapshot)) return
+      const revision = await app.syncRevision()
+      if (!this.isShown(show, snapshot)) return
+      if (this.data.error || this.data.loading || revision === null || revision !== app.globalData.revision) await this.refresh()
+      else this.render() // Recompute local calendar labels when the device crosses midnight.
+    } catch (error) {
+      if (this.isShown(show, snapshot)) this.setData({ loading: false, error: error.message })
+    } finally { if (this.isShown(show, snapshot)) this._checking = false }
   },
 
   async onPullDownRefresh() {
@@ -34,9 +73,16 @@ Page({
   },
 
   async refresh() {
-    await app.loadData()
-    this.setData({ loading: false, error: '' })
-    this.render()
+    if (this._refreshing) return this._refreshing
+    const snapshot = api.context(), show = this._showGeneration
+    const pending = (async () => {
+      const result = await app.loadData(() => this._visible !== false && this._showGeneration === show)
+      if (!result || !api.isCurrent(snapshot) || this._visible === false || this._showGeneration !== show) return
+      this.setData({ loading: false, error: '' })
+      this.render()
+    })()
+    this._refreshing = pending
+    try { await pending } finally { if (this._refreshing === pending) this._refreshing = null }
   },
 
   render() {
@@ -84,29 +130,53 @@ Page({
     this.render()
   },
 
-  onQuick(event) { this.setData({ quick: event.detail.value }) },
+  onQuick(event) { this._spokenQuick = null; this.setData({ quick: event.detail.value }) },
+
+  voice() {
+    const snapshot = api.context()
+    wx.navigateTo({
+      url: '/voice/pages/entry/entry',
+      events: {
+        recognized: ({ text }) => {
+          if (!api.isCurrent(snapshot)) return
+          const cleaned = t.cleanSpeech(text)
+          this._spokenQuick = cleaned
+          this.setData({ quick: cleaned })
+        },
+      },
+      fail: () => { if (api.isCurrent(snapshot)) app.toast('语音页面暂不可用，请使用文字输入') },
+    })
+  },
 
   async add() {
     const { quick, adding, view, selected } = this.data
     if (!quick.trim() || adding) return
-    const parsed = t.parseQuick(quick)
+    const snapshot = api.context()
+    const parsed = this._spokenQuick === quick ? t.parseSpeech(quick) : t.parseQuick(quick)
+    if (!parsed.title) return
     const dueDate = parsed.dueDate || (view === 'today' ? t.localDate() : view === 'calendar' ? selected : null)
     this.setData({ adding: true })
     try {
       const { task } = await api.request('/tasks', { method: 'POST', data: { title: parsed.title, dueDate, groupId: app.globalData.groupFilter || null } })
+      api.assertCurrent(snapshot)
+      app.dataChanged()
       app.globalData.tasks = [task, ...app.globalData.tasks]
+      this._spokenQuick = null
       this.setData({ quick: '' })
       this.render()
       wx.showToast({ title: '待办已添加', icon: 'success' })
-    } catch (error) { app.toast(error) } finally { this.setData({ adding: false }) }
+    } catch (error) { if (api.isCurrent(snapshot)) app.toast(error) } finally { if (api.isCurrent(snapshot)) this.setData({ adding: false }) }
   },
 
   async toggle(event) {
     const id = Number(event.currentTarget.dataset.id)
     const current = app.globalData.tasks.find(task => task.id === id)
     if (!current) return
+    const snapshot = api.context()
     try {
       const { task } = await api.request(`/tasks/${id}`, { method: 'PATCH', data: { completed: !current.completed } })
+      api.assertCurrent(snapshot)
+      app.dataChanged()
       app.globalData.tasks = app.globalData.tasks.map(item => (item.id === id ? task : item))
       this.render()
     } catch (error) { app.toast(error) }

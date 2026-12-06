@@ -7,6 +7,7 @@
         <text class="tag {{overdue ? 'tag-red' : ''}}">{{dueText}}</text>
         <text class="tag tag-red" wx:if="{{priority === 'high'}}">高优先级</text>
         <text class="tag tag-blue" wx:if="{{important}}">重要</text>
+        <text class="tag tag-blue" wx:if="{{reminderText}}">提醒 {{reminderText}}</text>
         <text class="tag" wx:if="{{groupName}}"><text class="dot small" style="background: {{groupColor}}"></text>{{groupName}}</text>
       </view>
     </view>
@@ -25,11 +26,14 @@
   <view class="quick card">
     <input class="input quick-input" value="{{quick}}" placeholder="记一件小事，可用“明天 买菜”" maxlength="200" confirm-type="done" bindinput="onQuick" bindconfirm="add" />
     <button class="add" size="mini" disabled="{{adding || !quick}}" bindtap="add">添加</button>
+    <view class="more" aria-role="button" aria-label="语音快捷输入" bindtap="voice">语音</view>
     <view class="more" bindtap="create">详细</view>
   </view>
 
-  <scroll-view class="views" scroll-x enable-flex>
-    <view wx:for="{{views}}" wx:key="id" class="view-tab {{view === item.id ? 'active' : ''}}" data-view="{{item.id}}" bindtap="switchView">{{item.label}}</view>
+  <scroll-view class="views" scroll-x enable-flex show-scrollbar="{{false}}">
+    <view class="view-strip">
+      <view wx:for="{{views}}" wx:key="id" class="view-tab {{view === item.id ? 'active' : ''}}" aria-role="button" aria-label="{{item.label}}视图{{view === item.id ? '，已选中' : ''}}" data-view="{{item.id}}" bindtap="switchView">{{item.label}}</view>
+    </view>
   </scroll-view>
 
   <view class="error" wx:if="{{error}}">{{error}}</view>
