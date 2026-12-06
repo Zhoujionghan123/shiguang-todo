@@ -1,0 +1,11 @@
+{
+  "appId": "com.shiguang.todo",
+  "appName": "拾光待办",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "never"
+  }
+}

@@ -13,6 +13,7 @@ const example = {
   mysql: { host: '127.0.0.1', port: 3306, database: 'shiguang_todo', user: 'root', password: '' },
   port: 3001,
   network: { host: '127.0.0.1', allowedHosts: [], trustProxy: false, tls: null },
+  wechat: null,
 };
 
 test('示例配置与默认配置一致，旧配置缺少 network 时按仅本机处理', async () => {
@@ -37,6 +38,16 @@ test('部署配置：严格端口和库名，密码特殊字符不被改写', ()
   assert.equal(validateServerConfig({ ...example, mysql: { ...example.mysql, database: 'custom_database_2' } }).mysql.database, 'custom_database_2');
 });
 
+test('微信配置：留空为未启用，AppID 与 AppSecret 格式严格，错误信息不回显密钥', () => {
+  const secret = 'a'.repeat(32);
+  assert.equal(validateServerConfig({ ...example, wechat: { appId: '', appSecret: '' } }).wechat, null);
+  assert.deepEqual(validateServerConfig({ ...example, wechat: { appId: ' wx0123456789abcdef ', appSecret: secret } }).wechat,
+    { appId: 'wx0123456789abcdef', appSecret: secret });
+  for (const wechat of [[], 'wx', { appId: 'wx0123456789abcdef' }, { appId: 'wx123', appSecret: secret }, { appId: 'wx0123456789abcdef', appSecret: 'z'.repeat(32) }]) {
+    assert.throws(() => validateServerConfig({ ...example, wechat }), error => !error.message.includes('zzzz'));
+  }
+});
+
 test('部署配置：JSON优先、缺失时读取env、损坏配置不得静默覆盖', async () => {
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'shiguang-config-test-'));
   const root = pathToFileURL(`${temporary}${path.sep}`);
@@ -45,6 +56,7 @@ test('部署配置：JSON优先、缺失时读取env、损坏配置不得静默�
     await fs.writeFile(path.join(temporary, '.env'), "DB_HOST=localhost\nDB_PORT=3307\nDB_USER=app_user\nDB_DATABASE=test_app\nDB_PASSWORD='a # b'\nPORT=3100\n");
     assert.equal(loadServerConfig(root, {}).mysql.password, 'a # b');
     assert.equal(loadServerConfig(root, { DB_PORT: '3308' }).mysql.port, 3308);
+    assert.equal(loadServerConfig(root, { WECHAT_APP_ID: 'wx0123456789abcdef', WECHAT_APP_SECRET: 'b'.repeat(32) }).wechat.appId, 'wx0123456789abcdef');
     await fs.writeFile(path.join(temporary, 'server-config.json'), '\uFEFF' + JSON.stringify(example));
     assert.deepEqual(loadServerConfig(root, { DB_USER: 'another', PORT: '8000' }), example);
     await fs.writeFile(path.join(temporary, 'server-config.json'), '{broken');
@@ -66,7 +78,7 @@ test('数据库初始化：连续执行保留已有用户数据和表结构', { 
     assert.deepEqual(after, before);
     const [tables] = await pool.query('SHOW TABLES');
     const names = tables.map(row => Object.values(row)[0]);
-    for (const table of ['users', 'task_groups', 'tasks', 'sessions']) assert.ok(names.includes(table));
+    for (const table of ['users', 'task_groups', 'tasks', 'sessions', 'wechat_identities', 'wechat_tickets']) assert.ok(names.includes(table));
   } finally {
     await pool.execute('DELETE FROM users WHERE email = ?', [email]);
     await pool.end();
