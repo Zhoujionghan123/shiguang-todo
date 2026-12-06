@@ -6,6 +6,18 @@
     "pages/groups/groups",
     "pages/settings/settings"
   ],
+  "subPackages": [
+    {
+      "root": "voice",
+      "pages": ["pages/entry/entry"],
+      "plugins": {
+        "WechatSI": { "version": "0.3.5", "provider": "wx069ba97219f66d99" }
+      }
+    }
+  ],
+  "permission": {
+    "scope.record": { "desc": "用于将你主动录入的语音转为待办文字，不会自动创建待办" }
+  },
   "window": {
     "navigationBarTitleText": "拾光待办",
     "navigationBarBackgroundColor": "#f6f4ef",

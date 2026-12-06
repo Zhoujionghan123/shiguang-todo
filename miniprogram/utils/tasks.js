@@ -81,16 +81,42 @@ function parseQuick(input, today = localDate()) {
   return { title, dueDate }
 }
 
+const cleanSpeech = input => String(input || '').trim().replace(/[。！？!?，,；;：:.\s]+$/g, '').trim()
+function parseSpeech(input, today = localDate()) {
+  const text = cleanSpeech(input)
+  const match = text.match(/^(今天|明天|后天)[\s，,:：]*(.+)$/)
+  return match ? { title: match[2].trim(), dueDate: addDays(today, ['今天', '明天', '后天'].indexOf(match[1])) } : { title: text, dueDate: null }
+}
+
+const localTime = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`
+function reminderParts(iso) {
+  if (!iso) return { reminderDate: '', reminderTime: '' }
+  const date = new Date(iso)
+  if (!Number.isFinite(date.getTime())) return { reminderDate: '', reminderTime: '' }
+  return { reminderDate: localDate(date), reminderTime: localTime(date) }
+}
+function reminderISO(date, time, now = Date.now()) {
+  if (!date && !time) return null
+  if (!date || !time) throw new Error('请同时选择提醒日期和时间')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) throw new Error('提醒日期或时间格式不正确')
+  const value = new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)), Number(time.slice(0, 2)), Number(time.slice(3, 5)))
+  if (localDate(value) !== date || localTime(value) !== time) throw new Error('提醒日期或时间无效')
+  if (value.getTime() <= now) throw new Error('提醒时间必须晚于现在')
+  return value.toISOString()
+}
+
 function decorate(task, groups, today = localDate()) {
   const group = groups.find(g => g.id === task.groupId)
   return {
     ...task, groupName: group ? group.name : '', groupColor: group ? group.color : '',
     dueText: dueLabel(task.dueDate, today), overdue: !task.completed && !!task.dueDate && task.dueDate < today,
     priorityText: priorityLabel(task.priority),
+    reminderText: task.remindAt ? (() => { const parts = reminderParts(task.remindAt); return parts.reminderDate ? `${dueLabel(parts.reminderDate, today)} ${parts.reminderTime}` : '' })() : '',
   }
 }
 
 module.exports = {
   localDate, parseDate, addDays, priorities, priorityLabel, quadrantInfo, quadrant, dueLabel,
-  sortTasks, viewTasks, sections, quadrants, monthGrid, parseQuick, decorate,
+  sortTasks, viewTasks, sections, quadrants, monthGrid, parseQuick, cleanSpeech, parseSpeech, decorate,
+  reminderParts, reminderISO,
 }

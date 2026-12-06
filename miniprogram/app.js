@@ -3,61 +3,90 @@ const api = require('./utils/api')
 const TICKET_REUSE_MS = 8 * 60 * 1000
 
 App({
-  globalData: { user: null, tasks: [], groups: [], wechatAvailable: true, bindTicket: null },
+  globalData: { user: null, tasks: [], groups: [], groupFilter: null, revision: null, wechatAvailable: true, bindTicket: null },
 
   onLaunch() {
-    // A token that expires mid-session is renewed through WeChat when this account is bound.
+    api.onReset(() => {
+      this.pendingSignIn = null
+      this.globalData.wechatAvailable = true
+      this.globalData.bindTicket = null
+      this.toLogin(true)
+    })
     api.onExpired(async () => {
-      this.globalData.user = null
-      if (await this.wechatSignIn()) wx.reLaunch({ url: '/pages/tasks/tasks' })
-      else this.toLogin()
+      const snapshot = api.context()
+      this.clearIdentity()
+      if (await this.wechatSignIn()) {
+        if (api.isCurrent(snapshot)) wx.reLaunch({ url: '/pages/tasks/tasks' })
+      } else if (api.isCurrent(snapshot)) this.toLogin()
     })
   },
 
-  async loadData() {
-    const [{ tasks }, { groups }] = await Promise.all([api.request('/tasks'), api.request('/groups')])
-    this.globalData.tasks = tasks
-    this.globalData.groups = groups
-    return { tasks, groups }
+  async syncRevision() {
+    try {
+      const { revision } = await api.request('/sync')
+      return typeof revision === 'number' && Number.isFinite(revision) ? revision : null
+    } catch (error) {
+      if (error.status === 404) return null // Older servers still support full refresh.
+      throw error
+    }
   },
 
-  // Every page calls this on show. Without a valid token a bound WeChat signs in silently; otherwise the user goes to login.
+  async loadData(isActive = () => true) {
+    const request = this._dataGeneration = (this._dataGeneration || 0) + 1
+    const snapshot = api.context()
+    // Read revision first: a concurrent change during the list fetch will be detected next tick.
+    const revision = await this.syncRevision()
+    api.assertCurrent(snapshot)
+    const [{ tasks }, { groups }] = await Promise.all([api.request('/tasks'), api.request('/groups')])
+    api.assertCurrent(snapshot)
+    if (request !== this._dataGeneration || !isActive()) return null
+    this.globalData.tasks = tasks
+    this.globalData.groups = groups
+    this.globalData.revision = revision
+    return { tasks, groups, revision }
+  },
+
+  dataChanged() { this._dataGeneration = (this._dataGeneration || 0) + 1 },
+
   async ensureLogin() {
+    const snapshot = api.context()
     if (this.globalData.user && api.token()) return this.globalData.user
     if (api.token()) {
       try {
         const { user } = await api.request('/auth/me')
+        api.assertCurrent(snapshot)
         this.globalData.user = user
         return user
       } catch (error) {
-        // The expiry listener already handles a rejected token.
-        if (error.status === 401) return null
+        if (error.status === 401 || error.status === -1) return null
         throw error
       }
     }
     const user = await this.wechatSignIn()
-    if (!user) this.toLogin()
-    return user
+    if (!user && api.isCurrent(snapshot)) this.toLogin()
+    return api.isCurrent(snapshot) ? user : null
   },
 
-  // wx.login needs no user action, and the server only signs in a WeChat that is already bound.
   wechatSignIn() {
     if (api.autoLoginPaused() || !this.globalData.wechatAvailable) return Promise.resolve(null)
     if (!this.pendingSignIn) {
-      this.pendingSignIn = (async () => {
+      const snapshot = api.context()
+      const pending = (async () => {
         try {
-          const result = await api.request('/auth/wechat', { method: 'POST', data: { code: await api.wechatCode() } })
-          if (result.user) {
-            this.globalData.user = result.user
-            return result.user
-          }
+          const code = await api.wechatCode()
+          api.assertCurrent(snapshot)
+          const result = await api.request('/auth/wechat', { method: 'POST', data: { code } })
+          api.assertCurrent(snapshot)
+          if (result.user) { this.globalData.user = result.user; return result.user }
           this.saveBindTicket(result.bindTicket)
           return null
         } catch (error) {
-          if (error.status === 503) this.globalData.wechatAvailable = false
+          if (api.isCurrent(snapshot) && error.status === 503) this.globalData.wechatAvailable = false
           return null
-        } finally { this.pendingSignIn = null }
+        }
       })()
+      this.pendingSignIn = pending
+      pending.finally(() => { if (this.pendingSignIn === pending) this.pendingSignIn = null })
     }
     return this.pendingSignIn
   },
@@ -66,11 +95,14 @@ App({
     this.globalData.bindTicket = value ? { value, at: Date.now() } : null
   },
 
-  // Server tickets last ten minutes; reuse one from a recent unbound sign-in instead of calling WeChat again.
   async bindTicket() {
     const saved = this.globalData.bindTicket
     if (saved && Date.now() - saved.at < TICKET_REUSE_MS) return saved.value
-    const { bindTicket } = await api.request('/auth/wechat', { method: 'POST', data: { code: await api.wechatCode(), bind: true } })
+    const snapshot = api.context()
+    const code = await api.wechatCode()
+    api.assertCurrent(snapshot)
+    const { bindTicket } = await api.request('/auth/wechat', { method: 'POST', data: { code, bind: true } })
+    api.assertCurrent(snapshot)
     return bindTicket
   },
 
@@ -84,18 +116,26 @@ App({
     })
   },
 
-  toLogin() {
+  clearIdentity() {
+    this.dataChanged()
     this.globalData.user = null
     this.globalData.tasks = []
     this.globalData.groups = []
     this.globalData.groupFilter = null
+    this.globalData.revision = null
+  },
+
+  toLogin(force = false) {
+    this.clearIdentity()
     const pages = getCurrentPages()
+    pages.forEach(page => { if (page.stopSync) page.stopSync() })
     const current = pages[pages.length - 1]
-    if (pages.length === 1 && current.route === 'pages/login/login') return
+    if (!force && pages.length === 1 && current.route === 'pages/login/login') return
     wx.reLaunch({ url: '/pages/login/login' })
   },
 
   toast(error) {
+    if (error && error.status === -1) return
     wx.showToast({ title: typeof error === 'string' ? error : error.message, icon: 'none', duration: 2500 })
   },
 })
