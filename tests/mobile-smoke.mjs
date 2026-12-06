@@ -221,6 +221,38 @@ async function scrollTimeline(page) {
   await noPageOverflow(page, '甘特仅局部横向滚动');
 }
 
+async function iteration(page, title) {
+  const taskList = await (await page.request.get('/api/tasks')).json();
+  const task = taskList.tasks.find(item => item.title === title);
+  const remindAt = new Date(Date.now() + 3600000).toISOString();
+  assert.equal((await page.request.patch(`/api/tasks/${task.id}`, { data: { remindAt } })).status(), 200);
+  await expect(row(page, title).locator('.reminder-pill')).toBeVisible();
+  await tap(row(page, title).getByLabel(`编辑：${title}`, { exact: true }));
+  const expected = await page.evaluate(iso => {
+    const d = new Date(iso), pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }, remindAt);
+  await expect(dialog(page).getByLabel('提醒时间', { exact: true })).toHaveValue(expected);
+  await dialog(page).getByLabel('提醒时间', { exact: true }).fill('2020-01-01T09:00');
+  await tap(button(dialog(page), '保存修改'));
+  await expect(dialog(page).getByRole('alert')).toContainText('提醒时间需要晚于现在');
+  await closeDialog(page);
+  await tap(row(page, title).getByLabel(`编辑：${title}`, { exact: true }));
+  await dialog(page).getByLabel('备注', { exact: false }).fill('跨端提醒时间保持原 UTC 精度');
+  await tap(button(dialog(page), '保存修改'));
+  await settle(page);
+  const saved = (await (await page.request.get('/api/tasks')).json()).tasks.find(item => item.id === task.id);
+  assert.equal(saved.remindAt, remindAt);
+  await tap(page.getByLabel('语音输入待办', { exact: true }));
+  await expect(page.getByLabel('快捷添加待办', { exact: true })).toHaveValue('明天提交方案。');
+  await tap(page.getByLabel('提交快捷待办', { exact: true }));
+  await settle(page);
+  await expect(row(page, '提交方案')).toBeVisible();
+  const voiceTask = (await (await page.request.get('/api/tasks')).json()).tasks.find(item => item.title === '提交方案');
+  assert.ok(voiceTask.dueDate);
+  await noPageOverflow(page, '语音录入与提醒');
+}
+
 async function exercise(page, scenario, email, index) {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '欢迎回到拾光', exact: true })).toBeVisible();
@@ -285,7 +317,7 @@ async function exercise(page, scenario, email, index) {
   await expect(dialog(page)).toHaveCount(0);
   await settle(page);
   await expect(row(page, detailTitle)).toBeVisible();
-  if (scenario.extended) await groupLifecycle(page, scenario);
+  if (scenario.extended) { await iteration(page, detailTitle); await groupLifecycle(page, scenario); }
   await screenshot(page, scenario, 'list');
 
   await navigate(page, scenario, '四象限');
@@ -421,6 +453,13 @@ async function runScenario(browser, baseURL, scenario, index, pool, email, pageE
       locale: 'zh-CN', timezoneId: 'Asia/Shanghai', reducedMotion: 'reduce',
     });
     context.setDefaultTimeout(15000);
+    await context.addInitScript(() => {
+      // Deterministic recognizer; this checks the UI flow, not a physical microphone or speech service.
+      window.SpeechRecognition = class {
+        start() { setTimeout(() => { this.onresult?.({ results: [[{ transcript: '明天提交方案。' }]] }); this.onend?.(); }, 50); }
+        stop() { this.onend?.(); }
+      };
+    });
     context.on('page', page => page.on('pageerror', error => pageErrors.push({
       engine, size: `${scenario.width}x${scenario.height}`, message: error.message,
     })));
@@ -444,7 +483,7 @@ async function main() {
   try {
     assert((await stat(artifacts)).isDirectory(), '.test-artifacts 必须是已有目录');
     try {
-      browser = await (engine === 'webkit' ? webkit.launch() : chromium.launch({ channel: 'chrome' }));
+      browser = await (engine === 'webkit' ? webkit.launch() : chromium.launch({ channel: process.env.SHIGUANG_BROWSER_CHANNEL || 'chrome' }));
     } catch (error) {
       throw new Error(engine === 'webkit'
         ? '无法启动 WebKit；若缺浏览器，请先运行 npx playwright install webkit，然后显式使用 --webkit。不会跳过或回退到 Chrome。'
@@ -475,7 +514,7 @@ async function main() {
     if (cleanupPool) await collectFailure(failures, '关闭自有清理 pool 失败', () => cleanupPool.end());
     await collectFailure(failures, 'pageerror 必须为零', async () => assert.deepEqual(pageErrors, [], '移动端浏览器产生 pageerror'));
     console.log(JSON.stringify({
-      ok: failures.length === 0, engine, channel: engine === 'chromium' ? 'chrome' : null,
+      ok: failures.length === 0, engine, channel: engine === 'chromium' ? process.env.SHIGUANG_BROWSER_CHANNEL || 'chrome' : null,
       passed, pageerrorCount: pageErrors.length, keyboardLimit,
     }));
   }
