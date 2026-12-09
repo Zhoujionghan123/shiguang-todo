@@ -163,6 +163,7 @@ test('小程序端到端：微信票据注册绑定、任务增改删、解绑�
   const original = config.API_BASE;
   config.API_BASE = 'https://shiguang.test';
   const { calls } = fetchWx(base);
+  api.setConsent(true);
   try {
     const first = await api.request('/auth/wechat', { method: 'POST', data: { code: await api.wechatCode() } });
     assert.ok(first.bindTicket);
@@ -222,9 +223,26 @@ test('小程序免登：首次登录绑定微信，再次打开与会话失效�
     return login;
   };
   try {
-    // First launch: the WeChat is unbound, so the user lands on login with a reusable ticket.
+    // Before consent nothing is collected: no wx.login, no forced redirect; the tabs show a guest state.
     assert.equal(await app.ensureLogin(), null);
-    assert.equal(navigations.at(-1), '/pages/login/login');
+    assert.equal(wechatCalls(), 0);
+    assert.deepEqual(navigations, []);
+
+    // Declining the agreement prompt collects nothing, and "暂不登录" returns to the tasks tab.
+    const declined = pageInstance(loadPage('pages/login/login', app));
+    await declined.onShow();
+    wx.showModal = ({ success }) => success({ confirm: false });
+    const requestsBefore = calls.length;
+    await declined.wechatLogin();
+    await declined.submit({ detail: { value: { email: emails[0], password: 'auto-password-1' } } });
+    assert.equal(calls.length, requestsBefore, '未同意协议时不发起任何请求');
+    declined.skip();
+    assert.equal(navigations.at(-1), '/pages/tasks/tasks');
+
+    // After agreeing, the unbound WeChat yields a reusable ticket for the first sign-in.
+    declined.toggleAgree();
+    assert.equal(api.consented(), true);
+    assert.equal(await app.ensureLogin(), null);
     assert.ok(app.globalData.bindTicket);
     await signIn(0, { register: true });
     assert.equal(wechatCalls(), 1, '登录时复用启动时取得的绑定票据');
@@ -261,6 +279,7 @@ test('小程序免登：首次登录绑定微信，再次打开与会话失效�
 
     await api.logout();
     const login = pageInstance(loadPage('pages/login/login', app));
+    await login.onShow();
     await login.wechatLogin();
     assert.equal(app.globalData.user.email, emails[0], '微信一键登录进入已绑定的账户');
     assert.equal(api.autoLoginPaused(), false);
@@ -272,6 +291,73 @@ test('小程序免登：首次登录绑定微信，再次打开与会话失效�
     await new Promise(resolve => service.server.close(resolve));
     try { await service.pool.query('DELETE FROM users WHERE email IN (?)', [emails]); } finally { await service.pool.end(); }
   }
+});
+
+test('审核合规：未同意不调用微信登录，游客可浏览与取消登录，协议页与撤回同意可用', async () => {
+  const original = config.API_BASE;
+  config.API_BASE = 'https://review.test';
+  const state = uiWx(options => options.success({ statusCode: 200, data: {} }));
+  let logins = 0, modal = { confirm: false };
+  Object.assign(wx, {
+    login: ({ success }) => { logins++; success({ code: 'code' }); },
+    navigateTo: ({ url }) => state.navigations.push(url),
+    showModal: ({ success }) => success(modal),
+  });
+  const app = loadApp(); app.onLaunch();
+  const legal = require('../miniprogram/utils/legal.js');
+  try {
+    await assert.rejects(api.wechatCode(), /用户服务协议/);
+    assert.equal(logins, 0);
+
+    // Tab pages render a guest state instead of trapping the user on the login page.
+    for (const name of ['pages/tasks/tasks', 'pages/groups/groups', 'pages/settings/settings']) {
+      const page = pageInstance(loadPage(name, app));
+      if (page.onLoad) page.onLoad({});
+      await page.onShow();
+      assert.equal(page.data.guest, true, `${name} 应显示游客状态`);
+      page.stopSync?.();
+    }
+    assert.deepEqual(state.navigations, [], '未登录时不强制跳转');
+    assert.equal(state.calls.length + logins, 0, '游客浏览不发起请求或微信登录');
+
+    const tasksPage = pageInstance(loadPage('pages/tasks/tasks', app));
+    tasksPage.goLogin();
+    assert.equal(state.navigations.at(-1), '/pages/login/login', '登录页叠加打开，返回键可用');
+
+    const login = pageInstance(loadPage('pages/login/login', app));
+    await login.onShow();
+    assert.equal(login.data.agreed, false, '协议默认不勾选');
+    await login.wechatLogin();
+    assert.equal(logins, 0, '拒绝协议后不调用微信登录');
+    globalThis.getCurrentPages = () => [{ route: 'pages/tasks/tasks' }, { route: 'pages/login/login' }];
+    login.skip();
+    assert.equal(state.navigations.at(-1), 'back');
+    login.openDoc({ currentTarget: { dataset: { type: 'terms' } } });
+    assert.equal(state.navigations.at(-1), '/pages/agreement/agreement?type=terms');
+
+    for (const [type, title] of [['terms', '用户服务协议'], ['privacy', '隐私政策'], ['unknown', '隐私政策']]) {
+      const doc = pageInstance(loadPage('pages/agreement/agreement', app));
+      doc.onLoad({ type });
+      assert.equal(doc.data.title, title);
+      assert.ok(doc.data.sections.length > 5);
+    }
+    const privacyText = JSON.stringify(legal.documents.privacy);
+    for (const keyword of ['邮箱', 'OpenID', '麦克风', '订阅', '撤回', '注销']) assert.ok(privacyText.includes(keyword), keyword);
+
+    modal = { confirm: true };
+    await login.wechatLogin();
+    assert.equal(api.consented(), true, '同意弹窗后记录同意');
+    assert.equal(logins, 1);
+
+    // Withdrawing consent stops WeChat login and signs out.
+    api.setToken('review-token');
+    const settings = pageInstance(loadPage('pages/settings/settings', app));
+    settings.revokeConsent();
+    await until(() => api.token() === '', '撤回同意后退出登录');
+    assert.equal(api.consented(), false);
+    assert.equal(await app.wechatSignIn(), null);
+    assert.equal(logins, 1);
+  } finally { config.API_BASE = original; api.onReset(() => {}); api.onExpired(() => {}); }
 });
 
 test('小程序页面：注册页面文件齐全，WXML 标签闭合，事件处理函数均已定义', () => {
@@ -507,6 +593,7 @@ test('微信提醒：直接点击授权，接受后 login + 通知接收人 POST
     openSetting: options => { settingOpened++; assert.equal(options.withSubscriptions, true); options.success({}); },
   });
   api.setToken('subscription-token');
+  api.setConsent(true);
   const app = loadApp(); app.globalData.user = { id: 1 }; app.globalData.groups = [{ id: 1, name: '分组' }]; app.globalData.tasks = [item];
   try {
     const page = pageInstance(loadPage('pages/edit/edit', app)); await page.onLoad({ id: '8' });
