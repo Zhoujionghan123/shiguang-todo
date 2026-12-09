@@ -63,12 +63,11 @@ App({
       }
     }
     const user = await this.wechatSignIn()
-    if (!user && api.isCurrent(snapshot)) this.toLogin()
     return api.isCurrent(snapshot) ? user : null
   },
 
   wechatSignIn() {
-    if (api.autoLoginPaused() || !this.globalData.wechatAvailable) return Promise.resolve(null)
+    if (!api.consented() || api.autoLoginPaused() || !this.globalData.wechatAvailable) return Promise.resolve(null)
     if (!this.pendingSignIn) {
       const snapshot = api.context()
       const pending = (async () => {
@@ -133,6 +132,10 @@ App({
     if (!force && pages.length === 1 && current.route === 'pages/login/login') return
     wx.reLaunch({ url: '/pages/login/login' })
   },
+
+  // Opened on top of the current page so that back and "暂不登录" return to where the user was.
+  openLogin() { wx.navigateTo({ url: '/pages/login/login' }) },
+  openDoc(type) { wx.navigateTo({ url: `/pages/agreement/agreement?type=${type === 'terms' ? 'terms' : 'privacy'}` }) },
 
   toast(error) {
     if (error && error.status === -1) return

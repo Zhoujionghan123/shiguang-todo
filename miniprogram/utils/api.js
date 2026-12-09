@@ -1,8 +1,10 @@
 const config = require('../config')
+const legal = require('./legal')
 
 const TOKEN_KEY = 'shiguang.token'
 const SERVER_KEY = 'shiguang.server'
 const PAUSE_KEY = 'shiguang.wechatAutoLoginPaused'
+const CONSENT_KEY = 'shiguang.privacyConsent'
 const PUBLIC_PATHS = ['/auth/login', '/auth/register', '/auth/wechat']
 let expiredListener = () => {}
 let resetListener = () => {}
@@ -113,7 +115,15 @@ function request(path, { method = 'GET', data } = {}) {
   })
 }
 
+const consented = () => wx.getStorageSync(CONSENT_KEY) === legal.VERSION
+function setConsent(value) {
+  if (value) wx.setStorageSync(CONSENT_KEY, legal.VERSION)
+  else wx.removeStorageSync(CONSENT_KEY)
+}
+
+// The OpenID exchange is personal-data collection, so it never runs before the user agrees.
 function wechatCode() {
+  if (!consented()) return Promise.reject(new ApiError('请先阅读并同意《用户服务协议》和《隐私政策》', 0))
   const snapshot = context()
   return new Promise((resolve, reject) => wx.login({
     success(res) {
@@ -139,5 +149,5 @@ const onReset = listener => { resetListener = listener }
 
 module.exports = {
   ApiError, request, token, setToken, wechatCode, logout, onExpired, onReset, autoLoginPaused, resumeAutoLogin,
-  serverAddress, normalizeServerAddress, connectServer, context, isCurrent, assertCurrent,
+  serverAddress, normalizeServerAddress, connectServer, context, isCurrent, assertCurrent, consented, setConsent,
 }
