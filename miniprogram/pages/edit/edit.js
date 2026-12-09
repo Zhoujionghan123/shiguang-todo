@@ -14,7 +14,10 @@ Page({
     const snapshot = api.context()
     this._context = snapshot
     try {
-      if (!await app.ensureLogin()) return
+      if (!await app.ensureLogin()) {
+        if (api.isCurrent(snapshot)) this.setData({ error: '请先返回并登录后再编辑待办', loadFailed: true })
+        return
+      }
       api.assertCurrent(snapshot)
       if (!app.globalData.groups.length) await app.loadData()
       api.assertCurrent(snapshot)

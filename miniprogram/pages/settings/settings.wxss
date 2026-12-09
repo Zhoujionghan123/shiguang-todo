@@ -6,3 +6,8 @@
 .actions { margin-top: 8rpx; }
 .half { flex: 1; }
 .half + .half { margin-left: 20rpx; }
+.legal { padding: 8rpx 28rpx; }
+.entry { padding: 24rpx 0; border-bottom: 1rpx solid var(--line); font-size: 30rpx; }
+.entry:last-child { border-bottom: none; }
+.feedback { background: transparent; padding: 0; margin: 0; line-height: inherit; text-align: left; font-size: 30rpx; color: var(--ink); border-radius: 0; }
+.feedback::after { border: none; }

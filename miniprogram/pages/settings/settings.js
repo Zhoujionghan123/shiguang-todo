@@ -2,19 +2,39 @@ const api = require('../../utils/api')
 const app = getApp()
 
 Page({
-  data: { user: null, server: '', connecting: false, serverError: '', serverNotice: '', wechat: { available: false, bound: false }, bindTicket: '', password: '', busy: false, error: '' },
+  data: { user: null, guest: false, consented: false, server: '', connecting: false, serverError: '', serverNotice: '', wechat: { available: false, bound: false }, bindTicket: '', password: '', busy: false, error: '' },
 
   async onShow() {
     const snapshot = api.context()
-    this.setData({ server: api.serverAddress() })
+    this.setData({ server: api.serverAddress(), consented: api.consented() })
     try {
       const user = await app.ensureLogin()
-      if (!user) return
       api.assertCurrent(snapshot)
+      if (!user) { this.setData({ user: null, guest: true, bindTicket: '', password: '', error: '' }); return }
       const wechat = await api.request('/auth/wechat')
       api.assertCurrent(snapshot)
-      this.setData({ user, wechat, error: '' })
+      this.setData({ user, guest: false, wechat, error: '' })
     } catch (error) { if (api.isCurrent(snapshot)) this.setData({ error: error.message }) }
+  },
+
+  goLogin() { app.openLogin() },
+  openDoc(event) { app.openDoc(event.currentTarget.dataset.type) },
+
+  revokeConsent() {
+    const snapshot = api.context()
+    wx.showModal({
+      title: '撤回隐私政策同意',
+      content: '撤回后本机将退出登录，并不再调用微信登录。如需注销账户并删除数据，请通过“意见反馈”联系我们。确定撤回吗？',
+      confirmText: '撤回',
+      success: async ({ confirm }) => {
+        if (!confirm || !api.isCurrent(snapshot)) return
+        api.setConsent(false)
+        app.saveBindTicket(null)
+        this.setData({ consented: false })
+        if (!api.token()) { wx.showToast({ title: '已撤回同意', icon: 'none' }); return }
+        try { await api.logout() } catch (_) { /* Local session is invalidated immediately, even offline. */ }
+      },
+    })
   },
 
   onServer(event) { this.setData({ server: event.detail.value, serverError: '', serverNotice: '' }) },
