@@ -1,0 +1,11 @@
+<view class="container">
+  <view class="card doc">
+    <view class="title">拾光待办{{title}}</view>
+    <view class="subtitle">更新及生效日期：{{updated}}</view>
+    <view wx:for="{{intro}}" wx:key="index" class="paragraph">{{item}}</view>
+    <view wx:for="{{sections}}" wx:key="heading" wx:for-item="section" class="section">
+      <view class="heading">{{section.heading}}</view>
+      <view wx:for="{{section.paragraphs}}" wx:key="index" class="paragraph">{{item}}</view>
+    </view>
+  </view>
+</view>

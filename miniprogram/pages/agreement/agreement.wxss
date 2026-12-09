@@ -1,0 +1,4 @@
+.doc .title { font-size: 36rpx; }
+.section { margin-top: 32rpx; }
+.heading { font-size: 30rpx; font-weight: 600; margin-bottom: 8rpx; }
+.paragraph { font-size: 27rpx; color: #4a505a; line-height: 1.75; margin-top: 12rpx; text-align: justify; }
