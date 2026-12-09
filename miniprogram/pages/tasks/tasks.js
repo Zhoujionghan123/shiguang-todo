@@ -12,7 +12,7 @@ const VIEWS = [
 
 Page({
   data: {
-    views: VIEWS, view: 'all', quick: '', adding: false, loading: true, error: '',
+    views: VIEWS, view: 'all', quick: '', adding: false, loading: true, error: '', guest: false,
     sections: [], quadrants: [], completed: [], groupName: '', progress: 0, todayCount: 0,
     year: 0, month: 0, cells: [], selected: '', dayItems: [], weekdays: '一二三四五六日'.split(''),
   },
@@ -28,7 +28,10 @@ Page({
     const show = this._showGeneration
     const snapshot = api.context()
     try {
-      if (!await app.ensureLogin() || !this.isShown(show, snapshot)) return
+      const user = await app.ensureLogin()
+      if (!this.isShown(show, snapshot)) return
+      this.setData({ guest: !user })
+      if (!user) return
       await this.refresh()
     } catch (error) {
       if (this.isShown(show, snapshot)) this.setData({ loading: false, error: error.message })
@@ -69,6 +72,7 @@ Page({
   },
 
   async onPullDownRefresh() {
+    if (this.data.guest) { wx.stopPullDownRefresh(); return }
     try { await this.refresh() } catch (error) { app.toast(error) } finally { wx.stopPullDownRefresh() }
   },
 
@@ -185,6 +189,9 @@ Page({
   open(event) {
     wx.navigateTo({ url: `/pages/edit/edit?id=${event.currentTarget.dataset.id}` })
   },
+
+  goLogin() { app.openLogin() },
+  openDoc(event) { app.openDoc(event.currentTarget.dataset.type) },
 
   create() {
     const { view, selected } = this.data

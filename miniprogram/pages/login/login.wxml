@@ -46,4 +46,10 @@
       <button class="btn btn-primary" form-type="submit" disabled="{{busy || connecting}}" loading="{{busy}}">{{register ? '创建我的空间' : '进入我的空间'}}</button>
     </form>
   </view>
+
+  <view class="consent" aria-role="checkbox" aria-checked="{{agreed}}" bindtap="toggleAgree">
+    <view class="check {{agreed ? 'checked' : ''}}">{{agreed ? '✓' : ''}}</view>
+    <view>我已阅读并同意<text class="link" data-type="terms" catchtap="openDoc">《用户服务协议》</text>和<text class="link" data-type="privacy" catchtap="openDoc">《隐私政策》</text>。同意前不会调用微信登录，也不会收集你的账户信息。</view>
+  </view>
+  <button class="btn btn-ghost" disabled="{{busy}}" bindtap="skip">暂不登录，先看看</button>
 </view>

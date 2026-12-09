@@ -14,7 +14,16 @@
   </view>
 </template>
 
-<view class="container">
+<view class="container" wx:if="{{guest}}">
+  <view class="card guest">
+    <view class="title">拾光待办</view>
+    <view class="subtitle">记录待办、按今日 / 四象限 / 日历整理，并在手机、电脑与小程序之间同步。登录后即可开始使用。</view>
+    <button class="btn btn-primary" bindtap="goLogin">登录 / 注册</button>
+    <view class="guest-links">查看<text class="link" data-type="terms" bindtap="openDoc">《用户服务协议》</text>和<text class="link" data-type="privacy" bindtap="openDoc">《隐私政策》</text></view>
+  </view>
+</view>
+
+<view class="container" wx:else>
   <view class="summary card">
     <view>
       <view class="title">{{groupName || '我的待办'}}</view>

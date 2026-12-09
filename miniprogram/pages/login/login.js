@@ -3,7 +3,7 @@ const api = require('../../utils/api')
 const app = getApp()
 
 Page({
-  data: { register: false, busy: false, error: '', showPassword: false, wechatAvailable: true, bindWechat: true, wechatHint: '', server: '', connecting: false, serverError: '', serverNotice: '' },
+  data: { register: false, busy: false, error: '', showPassword: false, wechatAvailable: true, bindWechat: true, wechatHint: '', server: '', connecting: false, serverError: '', serverNotice: '', agreed: false },
 
   onServer(event) { this.setData({ server: event.detail.value, serverError: '', serverNotice: '' }) },
   async connectServer() {
@@ -19,7 +19,7 @@ Page({
 
   async onShow() {
     const snapshot = api.context()
-    this.setData({ wechatAvailable: app.globalData.wechatAvailable, server: api.serverAddress() })
+    this.setData({ wechatAvailable: app.globalData.wechatAvailable, server: api.serverAddress(), agreed: api.consented() })
     if (!api.token()) return
     try {
       const user = await app.ensureLogin()
@@ -27,8 +27,36 @@ Page({
     } catch (error) { if (api.isCurrent(snapshot)) this.setData({ error: error.message }) }
   },
 
+  toggleAgree() {
+    const agreed = !this.data.agreed
+    api.setConsent(agreed)
+    if (!agreed) app.saveBindTicket(null)
+    this.setData({ agreed, error: '' })
+  },
+  openDoc(event) { app.openDoc(event.currentTarget.dataset.type) },
+
+  // Declining keeps the user on this page; nothing is collected until they agree.
+  requireConsent() {
+    if (this.data.agreed && api.consented()) return Promise.resolve(true)
+    return new Promise(resolve => wx.showModal({
+      title: '用户协议与隐私政策',
+      content: '登录或注册前，请阅读并同意《用户服务协议》和《隐私政策》。我们仅为登录和同步待办处理你的称呼、邮箱及微信标识（OpenID）。',
+      confirmText: '同意', cancelText: '不同意',
+      success: ({ confirm }) => {
+        if (confirm) { api.setConsent(true); this.setData({ agreed: true }) }
+        resolve(Boolean(confirm))
+      },
+      fail: () => resolve(false),
+    }))
+  },
+
+  skip() {
+    if (getCurrentPages().length > 1) wx.navigateBack()
+    else wx.switchTab({ url: '/pages/tasks/tasks' })
+  },
+
   async wechatLogin() {
-    if (this.data.busy || this.data.connecting) return
+    if (this.data.busy || this.data.connecting || !await this.requireConsent()) return
     const snapshot = api.context()
     this.setData({ busy: true, error: '' })
     try {
@@ -71,8 +99,9 @@ Page({
 
   async submit(event) {
     if (this.data.busy || this.data.connecting) return
-    const snapshot = api.context()
     const { name = '', email = '', password = '' } = event.detail.value
+    if (!await this.requireConsent()) return
+    const snapshot = api.context()
     const data = this.data.register ? { name: name.trim(), email: email.trim(), password } : { email: email.trim(), password }
     this.setData({ busy: true, error: '' })
     try {

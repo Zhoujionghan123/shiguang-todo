@@ -1,4 +1,12 @@
-<view class="container">
+<view class="container" wx:if="{{guest}}">
+  <view class="card guest">
+    <view class="title">我的分组</view>
+    <view class="subtitle">为工作、生活等不同角色建立分组。登录后即可创建和管理分组。</view>
+    <button class="btn btn-primary" bindtap="goLogin">登录 / 注册</button>
+  </view>
+</view>
+
+<view class="container" wx:else>
   <view class="card">
     <view class="title">我的分组</view>
     <view class="subtitle">为不同的生活角色，留一块专属空间。</view>

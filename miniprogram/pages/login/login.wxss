@@ -17,3 +17,5 @@
 .password { position: relative; }
 .grow { flex: 1; padding-right: 100rpx; }
 .eye { position: absolute; right: 24rpx; color: var(--accent); font-size: 26rpx; z-index: 2; }
+.consent { display: flex; align-items: flex-start; padding: 4rpx 8rpx; font-size: 24rpx; color: var(--muted); line-height: 1.7; }
+.consent .check { flex-shrink: 0; width: 32rpx; height: 32rpx; margin-top: 6rpx; font-size: 22rpx; }

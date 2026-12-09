@@ -4,7 +4,7 @@ const app = getApp()
 const COLORS = ['#6b82c4', '#77a58b', '#c29965', '#cb828b', '#9a84b7', '#659fa6', '#df825d', '#929795']
 
 Page({
-  data: { groups: [], colors: COLORS, editing: null, name: '', color: COLORS[0], busy: false, error: '' },
+  data: { groups: [], colors: COLORS, editing: null, name: '', color: COLORS[0], busy: false, error: '', guest: false },
 
   async onShow() {
     this._visible = true
@@ -12,13 +12,17 @@ Page({
     const snapshot = api.context()
     const current = () => this._visible && this._showGeneration === show && api.isCurrent(snapshot)
     try {
-      if (!await app.ensureLogin() || !current()) return
+      const user = await app.ensureLogin()
+      if (!current()) return
+      this.setData({ guest: !user })
+      if (!user) return
       const result = await app.loadData(current)
       if (result && current()) this.render()
     } catch (error) { if (current()) this.setData({ error: error.message }) }
   },
   onHide() { this._visible = false; this._showGeneration = (this._showGeneration || 0) + 1 },
   onUnload() { this.onHide() },
+  goLogin() { app.openLogin() },
 
   render() {
     const { groups, tasks } = app.globalData
