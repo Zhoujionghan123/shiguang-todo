@@ -89,7 +89,8 @@
 
 1. 复制根目录的 `miniprogram.local.example.json` 为 `miniprogram.local.json`。填写小程序 AppID 和实际 HTTPS 服务地址，地址末尾不加斜杠。AppSecret 仅配置在服务端。
 2. 在项目根目录运行 `npm run mini:prepare`，将生成的 `release/0.8.0/miniprogram/` 导入微信开发者工具。源码变更后重新运行命令。请勿直接编辑生成目录。
-3. 按[移动端指南](docs/mobile-and-miniprogram.md)配置 request 合法域名、WechatSI 插件和订阅提醒，再用真机验证登录、连续录入、断网重试和语音授权。
+3. 若微信提示 WechatSI 无权限（80082），运行 `npm run mini:prepare -- --without-voice`，导入 `release/0.8.0/miniprogram-text/`。此包不声明麦克风权限，不包含语音插件，仍可使用系统键盘听写。开通插件后按第 2 步生成完整版。
+4. 按[移动端指南](docs/mobile-and-miniprogram.md)配置 request 合法域名、WechatSI 插件和订阅提醒，再用真机验证登录、连续录入、断网重试和语音授权。
 
 本机配置与生成目录均由 Git 忽略。调试加载速度时，开发者工具控制台中的「待办加载耗时」分别记录身份校验、数据加载与下一次渲染回调的毫秒数，不记录任务内容。
 

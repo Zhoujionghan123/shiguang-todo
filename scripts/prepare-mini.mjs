@@ -11,10 +11,26 @@ if (url.protocol !== 'https:' || url.origin !== apiBase || /(^|\.)example\.com$/
   throw new Error('请填写实际 HTTPS 服务地址，不含路径或末尾斜杠');
 }
 const { version } = await read('package.json');
-const output = path.join(root, 'release', version, 'miniprogram');
+const textOnly = process.argv.includes('--without-voice');
+const output = path.join(root, 'release', version, textOnly ? 'miniprogram-text' : 'miniprogram');
 await mkdir(output, { recursive: true });
 for (const file of ['app.js', 'app.json', 'app.wxss', 'sitemap.json', 'pages', 'utils', 'voice']) {
+  if (textOnly && file === 'voice') continue;
   await cp(path.join(root, 'miniprogram', file), path.join(output, file), { recursive: true });
+}
+if (textOnly) {
+  const config = await read('miniprogram/app.json');
+  config.subPackages = config.subPackages.filter(entry => entry.root !== 'voice');
+  if (!config.subPackages.length) delete config.subPackages;
+  delete config.permission['scope.record'];
+  if (!Object.keys(config.permission).length) delete config.permission;
+  await writeFile(path.join(output, 'app.json'), JSON.stringify(config, null, 2) + '\n');
+  for (const page of ['tasks', 'assistant']) {
+    const file = path.join(output, 'pages', page, page + '.wxml');
+    const template = await readFile(file, 'utf8');
+    await writeFile(file, template.replace(/^.*bindtap="voice".*$/m, '')
+      .replace('输入内容或从首页带入语音转写', '输入内容，也可使用键盘听写'));
+  }
 }
 const project = await read('miniprogram/project.config.json');
 project.appid = appid;
