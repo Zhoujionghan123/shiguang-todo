@@ -1,0 +1,22 @@
+<view class="container">
+  <view class="card">
+    <input disabled="{{busy}}" data-key="entry" value="{{entry}}" bindinput="input" placeholder="新空间名称或邀请码" maxlength="50"/>
+    <view class="line"><button size="mini" data-action="create" bindtap="act">创建</button><button size="mini" data-action="join" bindtap="act">加入</button></view>
+  </view>
+  <view wx:if="{{space}}" class="card">
+    <picker disabled="{{busy}}" range="{{spaces}}" range-key="name" bindchange="select">{{space.name}} · {{space.members.length}} 人 ▾</picker>
+    <button wx:if="{{owner}}" size="mini" data-action="invite" bindtap="act">生成邀请码</button>
+    <view wx:if="{{code}}" bindtap="copy">{{code}} · 点击复制，24 小时内单次使用，新码替换旧码</view>
+    <input disabled="{{busy}}" data-key="title" value="{{title}}" bindinput="input" placeholder="添加共享任务" maxlength="200"/>
+    <view class="line"><picker disabled="{{busy}}" range="{{people}}" range-key="name" value="{{who}}" bindchange="choose">{{people[who].name}} ▾</picker>
+    <button size="mini" data-action="add" bindtap="act">添加</button></view>
+    <view><switch checked="{{mine}}" bindchange="filter"/>只看指派给我</view>
+    <block wx:for="{{rows}}" wx:key="id">
+      <view wx:if="{{!mine || item.assignee === me}}" class="line">
+        <text data-action="toggle" data-item="{{item.id}}" data-done="{{item.done}}" bindtap="act">{{item.done ? '✓' : '○'}} {{item.title}}</text>
+        <picker disabled="{{busy || !owner}}" range="{{people}}" range-key="name" value="{{item.index}}" data-action="assign" data-item="{{item.id}}" bindchange="act">{{people[item.index].name}}{{owner ? ' ▾' : ''}}</picker>
+      </view>
+    </block>
+  </view>
+  <button loading="{{busy}}" bindtap="act">刷新共享空间</button>
+</view>

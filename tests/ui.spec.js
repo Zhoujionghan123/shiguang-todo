@@ -397,3 +397,31 @@ test('今日计划创建重复待办、改期、完成与撤销', async ({ page 
     await pool.end();
   }
 });
+
+test('共享空间创建、指派与筛选', async ({page}) => {
+  const email = `team-${Date.now()}@shiguang.local`;
+  const pool = await createDatabasePool();
+  try {
+    await page.goto('/');
+    await page.getByRole('button', {name:'注册账户',exact:true}).click();
+    await page.locator('input[name=name]').fill('团队成员');
+    await page.locator('input[name=email]').fill(email);
+    await page.locator('input[name=password]').fill('UiValidation2026!');
+    await page.getByRole('button',{name:'创建我的空间'}).click();
+    await page.getByText('共享空间',{exact:true}).click();
+    const panel = page.locator('.teams');
+    await panel.getByPlaceholder('新空间名称或邀请码').fill('研发');
+    await panel.getByText('创建',{exact:true}).click();
+    await panel.getByText('生成邀请码').click();
+    await expect(panel.locator('b')).toHaveText(/^[\w-]{16}$/);
+    await panel.getByPlaceholder('添加共享任务').fill('发布检查');
+    await panel.getByLabel('负责人').selectOption({index:1});
+    await panel.getByText('添加',{exact:true}).click();
+    await panel.getByLabel('只看指派给我').check();
+    await panel.getByLabel('发布检查').click();
+    await expect(panel.locator('s')).toHaveText('发布检查');
+  } finally {
+    await pool.execute('DELETE FROM users WHERE email=?',[email]);
+    await pool.end();
+  }
+});

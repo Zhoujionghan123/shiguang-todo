@@ -1,4 +1,5 @@
 <view class="container">
+  <navigator wx:if="{{user}}" class="card" url="/pages/teams/teams">共享空间 · 团队任务与指派 ›</navigator>
   <view class="card profile" wx:if="{{user}}">
     <view class="avatar">{{user.name[0]}}</view>
     <view>

@@ -248,3 +248,26 @@ test('重复任务并发完成只生成一次，撤销保护已编辑的后续�
     await patch({ completed: false }, 409);
   });
 });
+
+test('共享空间隔离、一次性邀请、成员指派和完成权限', async () => {
+  await withServer({}, async ({call,account}) => {
+    const a = await account(), b = await account(), outsider = await account();
+    const post = (token,body,status=200) => call('POST','/api/teams',{token,body,status});
+    const list = token => call('GET','/api/teams',{token});
+    const {team} = await post(a,{action:'create',name:'产品'});
+    const {code} = await post(a,{action:'invite',team});
+    await post(b,{action:'join',code});
+    await post(outsider,{action:'join',code},400);
+    assert.deepEqual((await list(outsider)).spaces,[]);
+    await post(outsider,{action:'add',team,title:'测试'},404);
+    await post(b,{action:'invite',team},403);
+    await post(a,{action:'add',team,title:'测试',assignee:(await list(outsider)).me},400);
+    await post(a,{action:'add',team,title:'测试',assignee:(await list(a)).me});
+    const item = (await list(b)).spaces[0].items[0].id;
+    await post(b,{action:'toggle',team,item,done:true},403);
+    await post(a,{action:'assign',team,item,assignee:(await list(b)).me});
+    await post(b,{action:'toggle',team,item,done:true});
+    assert.equal((await list(a)).spaces[0].items[0].done,1);
+    assert.deepEqual((await call('GET','/api/tasks',{token:b})).tasks,[]);
+  });
+});

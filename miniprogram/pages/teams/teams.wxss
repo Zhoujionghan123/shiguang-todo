@@ -1,0 +1,5 @@
+.card{padding:30rpx;margin-bottom:24rpx;line-height:2}
+.line{display:flex;gap:16rpx;justify-content:space-between;align-items:center;padding:16rpx 0;border-bottom:1rpx solid #edf1f7}
+.line text{flex:1;word-break:break-all}
+picker{color:#315ca3}
+input{background:#f1f5fb;border-radius:16rpx;padding:18rpx;margin:16rpx 0}

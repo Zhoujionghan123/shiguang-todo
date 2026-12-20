@@ -19,3 +19,12 @@
 .plan-actions button,.plan-actions label,.repeat-box button { position:relative; color:#365997; padding:5px 10px; border-radius:9px; background:#edf4ff; cursor:pointer; font-size:12px; }
 .plan-actions input { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
 .plan-actions input::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:100%; height:100%; }
+.teams{border:0;min-width:0;padding:0;display:grid;gap:16px;font-size:14px}
+.teams div{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.teams label{flex:1;overflow-wrap:anywhere}
+.teams button,.teams select,.teams input:not([type=checkbox]){padding:9px;border:1px solid #dbe4f6;border-radius:10px;min-width:0}
+.teams select{max-width:48%}
+.teams input:not([type=checkbox]){flex:1}
+.teams button,.team-open{background:#edf4ff;color:#305da5}
+.team-open{padding:6px 12px;border-radius:10px;font-size:13px;margin-bottom:8px}
+.teams [role=alert]{color:#b33}

@@ -1,6 +1,6 @@
 # 拾光待办 Docker 部署指南
 
-适用版本：0.6.0。本文以 Linux 服务器为主，补充 Windows 本机部署步骤。
+适用版本：0.7.0。本文以 Linux 服务器为主，补充 Windows 本机部署步骤。
 
 > 默认配置只在服务器本机发布应用端口，电脑通过 SSH 隧道访问。需要局域网 HTTP、HTTPS 或反向代理直接访问时，按 [远程访问指南](remote-access.md) 配置 `APP_BIND`、`ALLOWED_HOSTS`、`TRUST_PROXY` 或 HTTPS 叠加文件。任何情况下都不要开放 3306 端口，也不要关闭 Host 与来源校验。
 >
@@ -12,7 +12,7 @@
 
 | 服务 | 用途 | 数据与端口 |
 | --- | --- | --- |
-| `app` | 网页与 API，本地构建镜像 `shiguang-todo:0.6.0` | 默认宿主机 `127.0.0.1:3001`，可按需改为局域网或 HTTPS |
+| `app` | 网页与 API，本地构建镜像 `shiguang-todo:0.7.0` | 默认宿主机 `127.0.0.1:3001`，可按需改为局域网或 HTTPS |
 | `mysql` | MySQL 8.4 数据库 | `mysql_data` 命名卷，不发布宿主机端口 |
 
 电脑访问服务器的路径：
@@ -307,7 +307,7 @@ curl --fail http://127.0.0.1:3001/api/health
    ```bash
    git status --short
    git rev-parse HEAD
-   docker image tag shiguang-todo:0.6.0 shiguang-todo:before-update-$(date +%F-%H%M%S)
+   docker image tag shiguang-todo:0.7.0 shiguang-todo:before-update-$(date +%F-%H%M%S)
    git pull --ff-only
    ```
 

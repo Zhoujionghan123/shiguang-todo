@@ -1,3 +1,4 @@
+import { teams } from "./teams.js";
 import { upcoming, moveDates } from './recurrence.js';
 import express from 'express';
 import cookieParser from 'cookie-parser';
@@ -234,6 +235,7 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier
   });
 
   app.use(['/api/groups', '/api/tasks', '/api/sync'], requireAuth);
+  app.use('/api/teams', requireAuth, ipRateLimit({ maximum: 120, windowMs: 60000 })); teams(app, pool);
 
   async function listGroups(userId) {
     const [rows] = await pool.execute('SELECT id, name, color FROM task_groups WHERE user_id = ? ORDER BY id', [userId]);
