@@ -1,5 +1,6 @@
 interface WidgetStyle { opacity: number; locked: boolean; minimal: boolean }
 interface DesktopBridge {
+  version?: string
   calendar?: boolean
   showCalendar?(): Promise<void>
   widgetStyle?(patch?: Partial<WidgetStyle>): Promise<WidgetStyle>

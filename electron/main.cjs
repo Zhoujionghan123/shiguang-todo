@@ -459,7 +459,7 @@ function createWindow(kind) {
       contextIsolation: true,
       sandbox: true,
       preload: path.join(__dirname, 'preload.cjs'),
-      additionalArguments: calendar ? ['--shiguang-widget', '--shiguang-calendar'] : widget ? ['--shiguang-widget'] : [],
+      additionalArguments: ['--shiguang-version=' + app.getVersion(), ...(widget ? ['--shiguang-widget'] : []), ...(calendar ? ['--shiguang-calendar'] : [])],
       partition: `persist:server-${createHash('sha256').update(applicationOrigin).digest('hex')}`,
     },
   })
@@ -505,6 +505,20 @@ function createWindow(kind) {
     window.on('will-move', event => { if (settings.style.locked) event.preventDefault() })
     window.on('resize', schedulePreferencesSave)
     window.on('move', schedulePreferencesSave)
+    let snapTimer
+    window.on('move', () => {
+      clearTimeout(snapTimer)
+      snapTimer = setTimeout(() => {
+        if (!isAlive(window) || !window.isVisible() || settings.style.locked || window.isMinimized()) return
+        const rect = window.getBounds()
+        const area = screen.getDisplayMatching(rect).workArea
+        const snap = (value, low, high) => Math.abs(value - low) <= 10 ? low : Math.abs(value - high) <= 10 ? high : value
+        const x = snap(rect.x, area.x, area.x + area.width - rect.width)
+        const y = snap(rect.y, area.y, area.y + area.height - rect.height)
+        if (x !== rect.x || y !== rect.y) window.setPosition(x, y)
+      }, 220)
+    })
+    window.once('closed', () => clearTimeout(snapTimer))
     window.on('show', () => applyWidgetPin(window))
     window.on('restore', () => { fitWidgetToScreen(window); applyWidgetPin(window) })
     window.on('blur', () => {

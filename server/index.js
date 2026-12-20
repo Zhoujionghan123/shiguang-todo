@@ -373,6 +373,15 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier
   });
 
   // Each WeChat subscription authorises exactly one message, so the mini program renews it whenever a reminder is set.
+  app.get('/api/tasks/:id/wechat-reminder', async (req, res) => {
+    const [rows] = await pool.execute(
+      'SELECT r.task_id FROM tasks t LEFT JOIN wechat_reminders r ON t.id=r.task_id AND t.user_id=r.user_id WHERE t.user_id=? AND t.id=?',
+      [req.auth.user.id, resourceId(req.params.id)],
+    );
+    if (!rows.length) fail('任务不存在', 404);
+    res.json({ subscribed: rows[0].task_id !== null });
+  });
+
   app.post('/api/tasks/:id/wechat-reminder', ipRateLimit({ maximum: 60, windowMs: 15 * 60 * 1000 }), async (req, res) => {
     const id = resourceId(req.params.id);
     const body = bodyFields(req.body, ['code', 'utcOffset']);

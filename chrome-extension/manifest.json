@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "拾光待办 · 随手记",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "快速查看今日与逾期待办，记录灵感或保存当前网页。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuVyg6iBHZ0oL/zEvbpJ7ydxzzf7QtBRp6tcBJbHWBSOmh8OwC9S2SYJ1jPLUzQeOLD1O1joEtiFA9Wh629mAqQ4S1ekOT3phRDVhH6BbacUW1tTY27enBRE+/ZFlOgDa1R/A4Llh8SS3AaKMgE5z6ITtPD1bWbw/RoaLfaUitCBku//YYacHBks6yc3Y1r/d2GvV1Mf0cvuvFV1pUER/+OAF6/saJvPByB0+k7f9yv0nG56MUSpozdnIGAYZ5lg+UhyxS3m+JZjFOKZWkYN3V28TBu7DLcCE4HUOANhC2GjqkF5mb87Z5u61yvaadHDMEKTF0C+tLTB+lhNF/AcOLQIDAQAB",
   "permissions": [

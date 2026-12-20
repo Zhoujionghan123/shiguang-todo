@@ -37,6 +37,7 @@
   </view>
 
   <view class="snapshot" wx:if="{{cachedAt}}">{{cachedAt}} 本机快照 · 只读 <text bindtap="retry">重新同步</text></view>
+  <view class="sync-note" wx:if="{{lastSync && !cachedAt}}">{{error ? '上次同步' : '已同步'}} {{lastSync}}<text wx:if="{{failed.length}}"> · {{failed.length}} 条未提交</text></view>
   <view class="overdue-note" wx:if="{{overdueCount}}">另有 {{overdueCount}} 件逾期待办</view>
   <block wx:if="{{!cachedAt}}">
   <view class="date-target" wx:if="{{view === 'calendar'}}">添加到 {{selected}} · 输入日期可覆盖</view>

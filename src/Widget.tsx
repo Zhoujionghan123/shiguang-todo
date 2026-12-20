@@ -67,6 +67,7 @@ export function WidgetTitlebar({ onError }: { onError?: (message: string) => voi
 }
 
 interface WidgetProps {
+  syncLabel: string
   user: User
   groups: Group[]
   tasks: Task[]
@@ -129,7 +130,7 @@ export default function Widget(props: WidgetProps) {
         {filtered.length ? <div className="widget-task-list">{filtered.map(task => <TaskRow key={task.id} task={task} groups={groups} onToggle={props.onToggle} onEdit={props.onEdit} busy={props.busyIds.includes(task.id)} />)}</div> : <EmptyState small title={props.query ? '没有匹配的待办' : view === 'completed' ? '完成的事项会留在这里' : '从一件小事开始'} text={props.query ? '试试其他关键词，或清空搜索。' : '在上方输入即可记录，也支持「明天 提交方案」。'} />}
       </> : view === 'quadrants' ? <QuadrantView tasks={tasks} groups={groups} onToggle={props.onToggle} onEdit={props.onEdit} busyIds={props.busyIds} onAdd={q => props.onAdd(null, { important: q < 2, priority: q === 0 || q === 2 ? 'high' : 'medium' })} /> : view === 'calendar' ? <DeskCalendar {...props} /> : <GanttView tasks={tasks} groups={groups} onEdit={props.onEdit} compact />}
     </main>
-    <footer className="widget-footer"><span className="widget-user" title={props.user.email}>{props.user.name}<span>· {count} 项待办</span></span><div>{window.desktop && <button className="icon-button" aria-label="服务器设置" title="服务器设置" onClick={() => void window.desktop!.openConnectionSettings().catch(error => props.onError?.(error.message))}><Settings2 size={14} /></button>}<button className="icon-button" aria-label="刷新待办" title="刷新待办" disabled={props.loading} onClick={props.onRefresh}><RefreshCw size={14} className={props.loading ? 'spin' : ''} /></button><button className="icon-button" aria-label="使用帮助" title="使用帮助" onClick={props.onHelp}><CircleHelp size={14} /></button><button className="icon-button" aria-label="退出登录" title="退出登录" onClick={props.onLogout}><LogOut size={14} /></button></div></footer>
+    <footer className="widget-footer"><span className="widget-user" title={props.user.email}>{props.user.name}<span>· {count} 项待办 {props.syncLabel}</span></span><div>{window.desktop && <button className="icon-button" aria-label="服务器设置" title="服务器设置" onClick={() => void window.desktop!.openConnectionSettings().catch(error => props.onError?.(error.message))}><Settings2 size={14} /></button>}<button className="icon-button" aria-label="刷新待办" title="刷新待办" disabled={props.loading} onClick={props.onRefresh}><RefreshCw size={14} className={props.loading ? 'spin' : ''} /></button><button className="icon-button" aria-label="使用帮助" title="使用帮助" onClick={props.onHelp}><CircleHelp size={14} /></button><button className="icon-button" aria-label="退出登录" title="退出登录" onClick={props.onLogout}><LogOut size={14} /></button></div></footer>
   </>
 }
 

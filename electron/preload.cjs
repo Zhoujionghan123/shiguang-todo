@@ -7,6 +7,7 @@ if (process.argv.includes('--shiguang-connection')) {
   }))
 } else contextBridge.exposeInMainWorld('desktop', Object.freeze({
   kind: process.argv.includes('--shiguang-widget') ? 'widget' : 'main',
+  version: process.argv.find(arg => arg.startsWith('--shiguang-version='))?.split('=')[1],
   calendar: process.argv.includes('--shiguang-calendar'),
   showCalendar: () => ipcRenderer.invoke('desktop:show-calendar'),
   widgetStyle: patch => ipcRenderer.invoke('desktop:style', patch),

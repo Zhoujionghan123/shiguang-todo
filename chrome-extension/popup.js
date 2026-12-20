@@ -1,5 +1,17 @@
 'use strict'
 const $ = id => document.getElementById(id)
+let undoTask, undoTimer
+function hideUndo() {
+  clearTimeout(undoTimer)
+  undoTask = null
+  $('undo').hidden = true
+}
+$('undo').onclick = () => run($('undo'), async () => {
+  if (!undoTask) return
+  await api('/tasks/' + undoTask, 'PATCH', { completed: false })
+  hideUndo()
+  await refresh()
+})
 let origin = '', token = '', link = '', sequence = 0
 function date(offset = 0) {
   const d = new Date()
@@ -18,6 +30,7 @@ function sessionView() {
   }
 }
 async function forget() {
+  hideUndo()
   token = ''
   sequence++
   sessionView()
@@ -76,7 +89,7 @@ async function refresh() {
   const items = tasks.filter(t => !t.completed && t.dueDate && t.dueDate <= today)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || Number(b.important) - Number(a.important))
   const late = items.filter(t => t.dueDate < today).length
-  $('counts').textContent = '今天 ' + (items.length - late) + ' 件 · 逾期 ' + late + ' 件'
+  $('counts').textContent = '今天 ' + (items.length - late) + ' 件 · 逾期 ' + late + ' 件 · ' + new Date().toTimeString().slice(0, 5)
   $('list').replaceChildren()
   if (!items.length) $('list').textContent = '今天的待办都清空了'
   for (const task of items) {
@@ -91,6 +104,10 @@ async function refresh() {
     button.append(name, label)
     button.onclick = () => run(button, async () => {
       await api('/tasks/' + task.id, 'PATCH', { completed: true })
+      hideUndo()
+      undoTask = task.id
+      $('undo').hidden = false
+      undoTimer = setTimeout(hideUndo, 6000)
       await refresh()
     })
     $('list').append(button)

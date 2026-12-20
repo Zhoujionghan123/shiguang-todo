@@ -47,6 +47,12 @@ Page({
       const status = await api.request('/auth/wechat')
       api.assertCurrent(snapshot)
       this.setData({ reminderTemplateId: status.reminderTemplateId || '', subscriptionNotice: status.reminderTemplateId ? '' : '服务器尚未配置微信提醒模板；提醒时间仍可保存并同步。' })
+      if (id && task.remindAt && !task.completed && status.reminderTemplateId && Date.parse(task.remindAt) > Date.now()) {
+        const state = await api.request('/tasks/' + id + '/wechat-reminder').catch(() => null)
+        if (this.active(snapshot) && !this.data.subscribing && !this.data.reminderDirty && !this.data.subscriptionNotice) {
+          this.setData({ subscriptionNotice: !state ? '已保存时间，微信授权状态暂不可用' : state.subscribed ? '本次微信提醒已订阅，等待发送' : '已保存时间，微信通知待授权' })
+        }
+      }
     } catch (error) {
       if (api.isCurrent(snapshot)) this.setData({ subscriptionNotice: `微信提醒暂不可用：${error.message}` })
     }

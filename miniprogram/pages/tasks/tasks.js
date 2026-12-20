@@ -13,7 +13,7 @@ const VIEWS = [
 
 Page({
   data: {
-    undoId: null, dateLabel: '', greeting: '', cachedAt: '', hint: '', reminderId: null,
+    lastSync: '', undoId: null, dateLabel: '', greeting: '', cachedAt: '', hint: '', reminderId: null,
     views: VIEWS, view: 'all', quick: '', adding: false, loading: true, error: '', guest: false,
     sections: [], quadrants: [], completed: [], groupName: '', progress: 0, todayCount: 0, overdueCount: 0, ready: false, failed: [],
     year: 0, month: 0, cells: [], selected: '', dayItems: [], weekdays: '一二三四五六日'.split(''),
@@ -101,7 +101,11 @@ Page({
       const revision = await app.syncRevision()
       if (!this.isShown(show, snapshot)) return
       if (this.data.error || this.data.loading || revision === null || revision !== app.globalData.revision) await this.refresh()
-      else if (this._renderDay !== t.localDate()) this.render()
+      else {
+        const time = new Date().toTimeString().slice(0, 5)
+        if (time !== this.data.lastSync) this.setData({ lastSync: time })
+        if (this._renderDay !== t.localDate()) this.render()
+      }
     } catch (error) {
       if (this.isShown(show, snapshot)) this.setData({ loading: false, error: error.message })
     } finally { if (this.isShown(show, snapshot)) this._checking = false }
@@ -121,7 +125,7 @@ Page({
       const result = await app.loadData(() => this._visible !== false && this._showGeneration === show)
       if (!result || !api.isCurrent(snapshot) || this._visible === false || this._showGeneration !== show) return
       this._saved = null
-      this.setData({ loading: false, error: '', cachedAt: '' })
+      this.setData({ loading: false, error: '', cachedAt: '', lastSync: new Date().toTimeString().slice(0, 5) })
       this.render()
     })()
     this._refreshing = pending

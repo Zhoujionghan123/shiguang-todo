@@ -195,7 +195,11 @@ test('提醒并发：发送前复查改期/完成/删除/清除，续订不丢�
           title: `并发-${index}`, remindAt: new Date(Date.now() - 60000 + index * 1000).toISOString(),
         } });
         tasks.push(task);
+        const url = `/api/tasks/${task.id}/wechat-reminder`;
+        assert.equal((await call('GET', url, { token })).subscribed, false);
+        if (!index) await call('GET', url, { token: await account(), status: 404 });
         await call('POST', `/api/tasks/${task.id}/wechat-reminder`, { token, body: { code: 'c', utcOffset: 480 } });
+        assert.equal((await call('GET', url, { token })).subscribed, true);
       }
       const pending = service.sendDueReminders();
       try {
