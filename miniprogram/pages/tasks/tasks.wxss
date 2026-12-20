@@ -60,3 +60,17 @@
 .overdue-note,.date-target,.pending-note { margin:0 8rpx 16rpx; font-size:26rpx; color:var(--accent); }
 .overdue-note { color:#a93e32; }
 .failed { overflow-wrap:anywhere; }
+.summary.card { background:linear-gradient(125deg,#113f38,#267866); border-radius:36rpx; padding:34rpx 36rpx 62rpx; }
+.summary .intro { position:relative; }
+.summary .sun { width:104rpx; height:104rpx; top:54rpx; right:76rpx; background:linear-gradient(#ffe6b3,#f3aa79); }
+.ridge { position:absolute; width:500rpx; height:250rpx; right:-140rpx; bottom:-140rpx; border-radius:50%; transform:rotate(-17deg); background:#478d77; }
+.ridge.near { right:-75rpx; bottom:-183rpx; transform:rotate(12deg); background:#205f53; }
+.date-label { color:#d3ebe0; font-size:24rpx; letter-spacing:2rpx; margin-bottom:8rpx; }
+.summary .title { font-size:46rpx; }
+.summary .number { color:#ffdfb4; font-weight:700; font-size:34rpx; }
+.snapshot,.plan-hint { display:flex; justify-content:space-between; border-radius:18rpx; background:#fff3db; color:#77501e; margin:0 0 20rpx; padding:18rpx 22rpx; font-size:25rpx; }
+.snapshot text { font-weight:600; }
+.plan-hint { background:#deeee7; color:#185342; }
+.month .link { font-size:24rpx; padding:8rpx 18rpx; background:var(--accent-soft); border-radius:30rpx; }
+.undo { position:fixed; bottom:42rpx; left:15%; right:15%; z-index:20; display:flex; align-items:center; justify-content:space-between; padding:8rpx 14rpx 8rpx 38rpx; border-radius:60rpx; background:#153e36; color:white; box-shadow:0 8rpx 22rpx #14362a33; animation:arrive .18s ease-out; }
+.undo text { color:#ffdbab; font-weight:600; padding:18rpx 28rpx; }

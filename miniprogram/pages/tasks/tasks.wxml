@@ -25,30 +25,38 @@
 
 <view class="container" wx:else>
   <view class="summary card">
-    <view class="sun"></view>
-    <view>
-      <view class="title">{{groupName || '我的待办'}}</view>
-      <view class="subtitle">{{loading ? "正在同步今日安排…" : "今日待办 " + todayCount + " 件 · 完成 " + progress + "%"}}</view>
+    <view class="sun"></view><view class="ridge"></view><view class="ridge near"></view>
+    <view class="intro">
+      <view class="date-label">{{dateLabel || '拾光待办'}}</view>
+      <view class="title">{{groupName || greeting || '我的待办'}}</view>
+      <view class="subtitle" wx:if="{{!ready}}">{{error ? '暂未同步' : '正在同步今日安排…'}}</view>
+      <view class="subtitle" wx:else>今日剩余 <text class="number">{{todayCount}}</text> 件 · 已完成 {{progress}}%</view>
     </view>
     <view class="meter"><view style="width: {{progress}}%"></view></view>
     <view class="clear" wx:if="{{groupName}}" bindtap="clearGroup">全部分组</view>
   </view>
 
+  <view class="snapshot" wx:if="{{cachedAt}}">{{cachedAt}} 本机快照 · 只读 <text bindtap="retry">重新同步</text></view>
   <view class="overdue-note" wx:if="{{overdueCount}}">另有 {{overdueCount}} 件逾期待办</view>
+  <block wx:if="{{!cachedAt}}">
   <view class="date-target" wx:if="{{view === 'calendar'}}">添加到 {{selected}} · 输入日期可覆盖</view>
   <view class="quick card">
-    <input class="input quick-input" value="{{quick}}" placeholder="记一件小事，可用“明天 买菜”" maxlength="200" confirm-type="done" bindinput="onQuick" bindconfirm="add" />
+    <input class="input quick-input" value="{{quick}}" placeholder="明天下午三点开会" maxlength="200" confirm-type="done" bindinput="onQuick" bindconfirm="add" />
     <button class="add" size="mini" disabled="{{!quick}}" bindtap="add">添加</button>
     <view class="more speak" aria-role="button" aria-label="语音快捷输入" bindtap="voice"><text class="wave">▎▍▎</text>语音</view>
     <view class="more" bindtap="create">详细</view>
   </view>
 
+  <view wx:if="{{hint}}" class="plan-hint">{{hint}}</view>
+  <view wx:if="{{reminderId}}" class="snapshot">已保存时间 · 微信通知待授权<text data-id="{{reminderId}}" bindtap="open">去详情开启 ›</text></view>
+  </block>
   <scroll-view class="views" scroll-x enable-flex show-scrollbar="{{false}}">
     <view class="view-strip">
       <view wx:for="{{views}}" wx:key="id" class="view-tab {{view === item.id ? 'active' : ''}}" aria-role="button" aria-label="{{item.label}}视图{{view === item.id ? '，已选中' : ''}}" data-view="{{item.id}}" bindtap="switchView">{{item.label}}</view>
     </view>
   </scroll-view>
 
+  <view class="undo" wx:if="{{undoId}}">已完成待办 <text bindtap="undoComplete">撤销</text></view>
   <view class="pending-note" wx:if="{{adding}}">正在保存…</view>
   <view class="card failed" wx:for="{{failed}}" wx:key="key">
     <view>{{item.data.title}} {{item.data.dueDate || ''}}</view>
@@ -81,7 +89,7 @@
     <view class="card">
       <view class="row between month">
         <text class="month-step" data-step="-1" bindtap="shiftMonth">‹</text>
-        <text class="month-title">{{year}}年 {{month + 1}}月</text>
+        <text class="month-title">{{year}}年 {{month + 1}}月</text><text class="link" bindtap="goToday">今天</text>
         <text class="month-step" data-step="1" bindtap="shiftMonth">›</text>
       </view>
       <view class="grid">

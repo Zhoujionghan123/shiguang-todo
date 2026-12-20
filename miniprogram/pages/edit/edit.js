@@ -98,6 +98,7 @@ Page({
       app.dataChanged()
       const others = app.globalData.tasks.filter(item => item.id !== task.id)
       app.globalData.tasks = d.id ? app.globalData.tasks.map(item => (item.id === task.id ? task : item)) : [task, ...others]
+      app.cacheLists()
       this._originalReminder = task.remindAt || null
       this.setData({ id: task.id, reminderDirty: false, savedRemindAt: task.remindAt || '', busy: false })
       if (remindAt && changedReminder && !task.completed) {
@@ -186,6 +187,7 @@ Page({
           if (!this.active(snapshot)) return
           app.dataChanged()
           app.globalData.tasks = app.globalData.tasks.filter(item => item.id !== id)
+          app.cacheLists()
           wx.navigateBack()
         } catch (error) { if (this.active(snapshot)) this.setData({ busy: false, error: error.message }) }
       },

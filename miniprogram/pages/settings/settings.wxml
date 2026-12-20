@@ -13,6 +13,14 @@
     <button class="btn btn-primary" bindtap="goLogin">登录 / 注册</button>
   </view>
 
+  <view class="card" wx:if="{{user || cached}}">
+    <view wx:if="{{!consented}}" class="subtitle">请阅读<text class="link" bindtap="openDoc" data-type="terms">用户服务协议</text>和<text class="link" bindtap="openDoc" data-type="privacy">隐私政策</text>
+      <checkbox-group bindchange="agreeLatest"><label><checkbox value="agree" color="#226757" />我已阅读并同意以上协议</label></checkbox-group>
+    </view>
+    <view class="row between"><text>离线查看</text><switch disabled="{{!consented}}" color="#226757" checked="{{cached}}" bindchange="toggleOffline" /></view>
+    <view class="subtitle">在本机保存标题、分组、日期和任务状态，最长 7 天。离线时无需重新验证即可查看，共用设备请勿开启。关闭即清除。</view>
+  </view>
+
   <view class="card" wx:if="{{user}}">
     <view class="row between item">
       <text>微信登录</text>

@@ -807,3 +807,90 @@ test('小程序：连续录入不丢草稿，失败重试沿用原日期、分�
     assert.equal(app.globalData.tasks.length, 2);
   } finally { config.API_BASE = original; }
 });
+
+test('时间识别：本地时区、跨周、跨年、过去时间和普通标题', () => {
+  const { parsePlan, preview } = require('../miniprogram/utils/plan.js');
+  const now = new Date(2026, 11, 31, 23, 45);
+  const plan = parsePlan('明天下午三点提醒我开会。', true, now);
+  assert.deepEqual(plan, { title: '开会', dueDate: '2027-01-01', remindAt: new Date(2027, 0, 1, 15).toISOString() });
+  assert.match(preview(plan), /15:00/);
+  assert.equal(parsePlan('下周一早上九点半去机场', false, now).remindAt, new Date(2027, 0, 4, 9, 30).toISOString());
+  assert.equal(parsePlan('半小时后取快递', true, now).remindAt, new Date(2027, 0, 1, 0, 15).toISOString());
+  assert.equal(parsePlan('明天 15:30 交报告', false, now).title, '交报告');
+  assert.ok(parsePlan('今天下午三点开会', false, now).warning);
+  assert.equal(parsePlan('会议纪要 15:00', false, now).title, '会议纪要 15:00');
+});
+
+test('离线：显式开启，冷启动断网只读，隔离用户、服务器、过期和登出', async () => {
+  const original = config.API_BASE;
+  config.API_BASE = 'https://offline.test';
+  const { store, calls } = uiWx(options => options.fail());
+  const app = loadApp();
+  const offline = require('../miniprogram/utils/offline.js');
+  const page = pageInstance(loadPage('pages/tasks/tasks', app));
+  try {
+    api.setToken('only-session'); api.setConsent(true);
+    app.globalData.user = { id: 4 };
+    app.globalData.tasks = [{ id: 9, title: '离线报表', notes: '不应保存', priority: 'high', completed: false }];
+    assert.equal(app.cacheLists(), false);
+    assert.equal(app.cacheLists(true), true);
+    assert.ok(!JSON.stringify(app.snapshot()).includes('不应保存'));
+    assert.ok(!JSON.stringify(app.snapshot()).includes('only-session'));
+    app.globalData.user = null; app.globalData.tasks = [];
+    page.onLoad(); await page.onShow();
+    assert.ok(page.data.cachedAt);
+    assert.equal(page.data.sections[0].items[0].title, '离线报表');
+    const before = calls.length;
+    await page.toggle({ currentTarget: { dataset: { id: 9 } } });
+    assert.equal(calls.length, before);
+    assert.equal(offline.get(config.API_BASE, 8), null);
+    const save = () => offline.save(config.API_BASE, { id: 4 }, [], []);
+    save(); assert.equal(offline.get('https://other.test', 4), null);
+    save(); store.get('shiguang.offline.v1').saved -= 8 * 86400000;
+    assert.equal(app.snapshot(), null);
+    save(); api.setConsent(false); assert.equal(store.has('shiguang.offline.v1'), false);
+    api.setConsent(true); save(); api.setToken('another'); assert.equal(app.snapshot(), null);
+    save(); api.setToken(''); assert.equal(store.has('shiguang.offline.v1'), false);
+  } finally { page.onUnload(); config.API_BASE = original; }
+});
+
+test('按住说话：松手结束、上滑恢复草稿、迟到授权不能启动', () => {
+  uiWx(() => assert.fail('录音不会自动保存'));
+  let started = 0, grant;
+  const manager = { start() { started++; }, stop() { this.onStop({ result: '明天早上九点开会' }); } };
+  globalThis.requirePlugin = () => ({ getRecordRecognitionManager: () => manager });
+  wx.authorize = () => {};
+  wx.getSetting = ({ success }) => { grant = () => success({ authSetting: { 'scope.record': true } }); };
+  const page = pageInstance(loadPage('voice/pages/entry/entry', loadApp())); page.onLoad();
+  const down = { touches: [{ clientY: 200 }] };
+  try {
+    page.holdStart(down); page.holdEnd(); grant(); assert.equal(started, 0);
+    page.onText({ detail: { value: '草稿' } });
+    page.holdStart(down); grant(); page.holdMove({ touches: [{ clientY: 110 }] }); page.holdEnd();
+    assert.equal(page.data.text, '草稿');
+    page.holdStart(down); grant(); page.holdEnd();
+    assert.equal(page.data.text, '明天早上九点开会'); assert.match(page.data.hint, /09:00/);
+  } finally { page.onUnload(); delete globalThis.requirePlugin; }
+});
+
+test('快捷录入保存提醒时间，重复点完成只请求一次，撤销恢复', async () => {
+  const original = config.API_BASE;
+  config.API_BASE = 'https://quick.test';
+  const state = uiWx(options => options.success({ statusCode: 200, data: { task: { id: 8, title: '开会', ...options.data } } }));
+  const app = loadApp();
+  const page = pageInstance(loadPage('pages/tasks/tasks', app));
+  page.onLoad(); page._visible = true;
+  try {
+    page.onQuick({ detail: { value: '明天下午三点提醒我开会' } });
+    assert.match(page.data.hint, /15:00/);
+    await page.add();
+    assert.equal(page.data.reminderId, 8);
+    assert.equal(tasks.reminderParts(state.calls[0].data.remindAt).reminderTime, '15:00');
+    const event = { currentTarget: { dataset: { id: 8 } } };
+    await Promise.all([page.toggle(event), page.toggle(event)]);
+    assert.equal(state.calls.length, 2);
+    assert.equal(page.data.undoId, 8);
+    await page.undoComplete();
+    assert.equal(app.globalData.tasks[0].completed, false);
+  } finally { page.onUnload(); config.API_BASE = original; }
+});

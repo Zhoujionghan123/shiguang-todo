@@ -1,6 +1,7 @@
 const api = require('../../utils/api')
 const t = require('../../utils/tasks')
 
+const { parsePlan, preview } = require('../../utils/plan')
 const app = getApp()
 const VIEWS = [
   { id: 'all', label: '全部' },
@@ -12,6 +13,7 @@ const VIEWS = [
 
 Page({
   data: {
+    undoId: null, dateLabel: '', greeting: '', cachedAt: '', hint: '', reminderId: null,
     views: VIEWS, view: 'all', quick: '', adding: false, loading: true, error: '', guest: false,
     sections: [], quadrants: [], completed: [], groupName: '', progress: 0, todayCount: 0, overdueCount: 0, ready: false, failed: [],
     year: 0, month: 0, cells: [], selected: '', dayItems: [], weekdays: '一二三四五六日'.split(''),
@@ -29,13 +31,30 @@ Page({
     const snapshot = api.context()
     try {
       const start = Date.now()
+      const wasSaved = !!this._saved
+      this._saved = app.snapshot()
+      if (wasSaved && !this._saved) {
+        this.setData({ ready: false, loading: true, sections: [], quadrants: [], completed: [], cells: [], dayItems: [] })
+      }
+      if (this._saved && !app.globalData.tasks.length && app.globalData.revision == null) {
+        this.setData({ guest: false, cachedAt: t.localDate(new Date(this._saved.saved)) })
+        this.render()
+      } else {
+        this._saved = null
+        this.setData({ cachedAt: '' })
+      }
       const user = await app.ensureLogin()
       const authenticated = Date.now()
       if (!this.isShown(show, snapshot)) return
       this.setData({ guest: !user })
       if (!user) {
+        this._saved = null
         this.setData({ sections: [], completed: [], dayItems: [], quadrants: [], cells: [], quick: '', failed: [], ready: false })
         return
+      }
+      if (this._saved && this._saved.owner !== user.id) {
+        this._saved = null
+        this.setData({ ready: false, loading: true, cachedAt: '', sections: [], quadrants: [], completed: [], cells: [], dayItems: [] })
       }
       if (app.globalData.tasks.length || app.globalData.revision != null) {
         this.setData({ loading: false, error: '' })
@@ -63,6 +82,8 @@ Page({
   stopSync() {
     if (this._syncTimer) clearInterval(this._syncTimer)
     this._syncTimer = null
+    clearTimeout(this._undoTimer)
+    if (this.data.undoId) this.setData({ undoId: null })
     this._visible = false
     this._refreshing = null
     this._checking = false
@@ -90,7 +111,7 @@ Page({
 
   async onPullDownRefresh() {
     if (this.data.guest) { wx.stopPullDownRefresh(); return }
-    try { await this.refresh() } catch (error) { app.toast(error) } finally { wx.stopPullDownRefresh() }
+    try { if (this._saved) await this.onShow(); else await this.refresh() } catch (error) { app.toast(error) } finally { wx.stopPullDownRefresh() }
   },
 
   async refresh() {
@@ -99,7 +120,8 @@ Page({
     const pending = (async () => {
       const result = await app.loadData(() => this._visible !== false && this._showGeneration === show)
       if (!result || !api.isCurrent(snapshot) || this._visible === false || this._showGeneration !== show) return
-      this.setData({ loading: false, error: '' })
+      this._saved = null
+      this.setData({ loading: false, error: '', cachedAt: '' })
       this.render()
     })()
     this._refreshing = pending
@@ -107,7 +129,8 @@ Page({
   },
 
   render() {
-    const { tasks, groups, groupFilter = null } = app.globalData
+    const { tasks, groups, groupFilter = null } = this._saved || app.globalData
+    const now = new Date()
     const today = t.localDate()
     this._renderDay = today
     const group = groups.find(g => g.id === groupFilter)
@@ -118,6 +141,8 @@ Page({
     const dueToday = scoped.filter(task => task.dueDate === today)
     const update = {
       ready: true, loading: false,
+      greeting: now.getHours() < 6 ? '夜深了' : now.getHours() < 12 ? '早上好' : now.getHours() < 18 ? '下午好' : '晚上好',
+      dateLabel: (now.getMonth() + 1) + ' 月 ' + now.getDate() + ' 日  ·  星期' + '日一二三四五六'[now.getDay()],
       overdueCount: scoped.filter(task => !task.completed && task.dueDate && task.dueDate < today).length,
       groupName: group ? group.name : '',
       todayCount: dueToday.filter(task => !task.completed).length,
@@ -157,10 +182,22 @@ Page({
     this.render()
   },
 
-  onQuick(event) { this._spokenQuick = null; this.setData({ quick: event.detail.value }) },
+  goToday() { this.pickDay({ currentTarget: { dataset: { date: t.localDate() } } }) },
+
+  onQuick(event) {
+    this._spokenQuick = null
+    const quick = event.detail.value
+    this.setData({ quick, hint: preview(parsePlan(quick)) })
+  },
+
+  readOnly() {
+    if (!this._saved) return false
+    app.toast('当前为离线快照，联网同步后可编辑')
+    return true
+  },
 
   voice() {
-    if (this.data.adding) return
+    if (this.readOnly()) return
     const snapshot = api.context()
     wx.navigateTo({
       url: '/voice/pages/entry/entry',
@@ -174,7 +211,7 @@ Page({
             return
           }
           this._spokenQuick = cleaned
-          this.setData({ quick: cleaned })
+          this.setData({ quick: cleaned, hint: preview(parsePlan(cleaned, true)) })
         },
       },
       fail: () => { if (api.isCurrent(snapshot)) app.toast('语音页面暂不可用，请使用文字输入') },
@@ -187,17 +224,21 @@ Page({
 
   submitDraft(quick, spoken, fromInput = false) {
     const { view, selected } = this.data
-    const parsed = spoken ? t.parseSpeech(quick) : t.parseQuick(quick)
+    if (this.readOnly()) return
+    const parsed = parsePlan(quick, spoken)
     if (!parsed.title) return
     const dueDate = parsed.dueDate || (view === 'today' ? t.localDate() : view === 'calendar' ? selected : null)
     if (fromInput) {
       this._spokenQuick = null
-      this.setData({ quick: '' })
+      this.setData({ quick: '', hint: '' })
     }
-    return this.sendDraft({ title: parsed.title, dueDate, groupId: app.globalData.groupFilter || null })
+    const data = { title: parsed.title, dueDate, groupId: app.globalData.groupFilter || null }
+    if (parsed.remindAt) data.remindAt = parsed.remindAt
+    return this.sendDraft(data)
   },
 
   retryDraft(event) {
+    if (this.readOnly()) return
     const failed = this.data.failed.slice()
     const index = failed.findIndex(d => d.key === Number(event.currentTarget.dataset.key))
     if (index < 0) return
@@ -215,6 +256,8 @@ Page({
       api.assertCurrent(snapshot)
       app.dataChanged()
       app.globalData.tasks = [task, ...app.globalData.tasks.filter(item => item.id !== task.id)]
+      app.cacheLists()
+      if (task.remindAt) this.setData({ reminderId: task.id })
       this.render()
       wx.showToast({ title: '待办已添加', icon: 'success' })
     } catch (error) {
@@ -228,21 +271,41 @@ Page({
     }
   },
 
+  undoComplete() {
+    const id = this.data.undoId
+    this.setData({ undoId: null })
+    if (app.globalData.tasks.some(item => item.id === id && item.completed)) {
+      return this.toggle({ currentTarget: { dataset: { id } } })
+    }
+  },
+
   async toggle(event) {
+    if (this.readOnly()) return
     const id = Number(event.currentTarget.dataset.id)
     const current = app.globalData.tasks.find(task => task.id === id)
-    if (!current) return
+    if (!current || this._toggles?.has(id)) return
+    this._toggles = this._toggles || new Set()
+    this._toggles.add(id)
     const snapshot = api.context()
     try {
       const { task } = await api.request(`/tasks/${id}`, { method: 'PATCH', data: { completed: !current.completed } })
       api.assertCurrent(snapshot)
       app.dataChanged()
       app.globalData.tasks = app.globalData.tasks.map(item => (item.id === id ? task : item))
+      app.cacheLists()
       this.render()
-    } catch (error) { app.toast(error) }
+      if (this._visible && task.completed) {
+        clearTimeout(this._undoTimer)
+        this.setData({ undoId: id })
+        this._undoTimer = setTimeout(() => this.setData({ undoId: null }), 6000)
+      }
+    } catch (error) { if (api.isCurrent(snapshot)) app.toast(error) }
+    finally { this._toggles.delete(id) }
   },
 
   open(event) {
+    if (this.readOnly()) return
+    this.setData({ reminderId: null })
     wx.navigateTo({ url: `/pages/edit/edit?id=${event.currentTarget.dataset.id}` })
   },
 
@@ -250,6 +313,7 @@ Page({
   openDoc(event) { app.openDoc(event.currentTarget.dataset.type) },
 
   create() {
+    if (this.readOnly()) return
     const { view, selected } = this.data
     const date = view === 'today' ? t.localDate() : view === 'calendar' ? selected : ''
     wx.navigateTo({ url: `/pages/edit/edit?due=${date}` })

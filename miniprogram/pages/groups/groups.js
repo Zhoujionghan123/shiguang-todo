@@ -57,6 +57,7 @@ Page({
       api.assertCurrent(snapshot)
       app.dataChanged()
       app.globalData.groups = isNew ? [...app.globalData.groups, group] : app.globalData.groups.map(g => (g.id === group.id ? group : g))
+      app.cacheLists()
       this.setData({ editing: null })
       this.render()
     } catch (error) { if (api.isCurrent(snapshot)) this.setData({ error: error.message }) } finally { if (api.isCurrent(snapshot)) this.setData({ busy: false }) }
@@ -76,6 +77,7 @@ Page({
           app.globalData.groups = app.globalData.groups.filter(g => g.id !== id)
           app.globalData.tasks = app.globalData.tasks.map(task => (task.groupId === id ? { ...task, groupId: null } : task))
           if (app.globalData.groupFilter === id) app.globalData.groupFilter = null
+          app.cacheLists()
           this.setData({ editing: null })
           this.render()
         } catch (error) { app.toast(error) }

@@ -1,12 +1,13 @@
+const offline = require('../../utils/offline')
 const api = require('../../utils/api')
 const app = getApp()
 
 Page({
-  data: { user: null, guest: false, consented: false, server: '', connecting: false, serverError: '', serverNotice: '', wechat: { available: false, bound: false }, bindTicket: '', password: '', busy: false, error: '' },
+  data: { cached: false, user: null, guest: false, consented: false, server: '', connecting: false, serverError: '', serverNotice: '', wechat: { available: false, bound: false }, bindTicket: '', password: '', busy: false, error: '' },
 
   async onShow() {
     const snapshot = api.context()
-    this.setData({ server: api.serverAddress(), consented: api.consented() })
+    this.setData({ cached: !!app.snapshot(), server: api.serverAddress(), consented: api.consented() })
     try {
       const user = await app.ensureLogin()
       api.assertCurrent(snapshot)
@@ -15,6 +16,30 @@ Page({
       api.assertCurrent(snapshot)
       this.setData({ user, guest: false, wechat, error: '' })
     } catch (error) { if (api.isCurrent(snapshot)) this.setData({ error: error.message }) }
+  },
+
+  async toggleOffline(event) {
+    const attempt = this._cacheAttempt = (this._cacheAttempt || 0) + 1
+    if (!event.detail.value) {
+      offline.clear()
+      this.setData({ cached: false })
+      return
+    }
+    const context = api.context()
+    try {
+      if (!api.consented()) throw new Error('请先阅读并同意最新隐私政策')
+      if (!await app.loadData()) throw new Error('数据已变化，请重试')
+      api.assertCurrent(context)
+      if (attempt === this._cacheAttempt) this.setData({ cached: app.cacheLists(true) })
+    } catch (error) {
+      if (attempt === this._cacheAttempt && api.isCurrent(context)) { this.setData({ cached: false }); app.toast(error) }
+    }
+  },
+
+  agreeLatest(event) {
+    if (!event.detail.value.includes("agree")) return
+    api.setConsent(true)
+    this.setData({ consented: true })
   },
 
   goLogin() { app.openLogin() },

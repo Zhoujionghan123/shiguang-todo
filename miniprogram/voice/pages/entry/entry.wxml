@@ -1,12 +1,14 @@
 <view class="container">
   <view class="card">
     <view class="title">说一句，记下来</view>
-    <view class="voice-hint">例如“明天提交方案”。识别后可修改，确认后再添加。</view>
-    <button class="btn btn-primary" wx:if="{{!recording}}" disabled="{{preparing}}" loading="{{preparing}}" bindtap="start">开始说话</button>
+    <view class="voice-hint">例如“明天下午三点提醒我开会”。松开后可修改，确认后才会添加。</view>
+    <view class="hold {{holding ? 'listening' : ''}} {{cancelling ? 'cancel' : ''}}" aria-role="button" bindtouchstart="holdStart" catchtouchmove="holdMove" bindtouchend="holdEnd" bindtouchcancel="holdCancel">{{cancelling ? '松开取消' : holding ? (preparing ? '准备中…' : '松开结束 · 上滑取消') : '按住说话'}}</view>
+    <button class="btn btn-plain" wx:if="{{!recording}}" disabled="{{preparing}}" loading="{{preparing}}" bindtap="start">点击开始说话</button>
     <button class="btn btn-primary" wx:else bindtap="stop">结束识别</button>
     <view wx:if="{{recording}}" class="sound"><view wx:for="{{[1,2,3,4,5,6,7]}}" wx:key="*this" style="animation-delay: -{{item * 110}}ms"></view></view>
     <view class="status" >{{recording ? '正在听，请在一分钟内说完…' : '点击开始后才会使用麦克风'}}</view>
     <textarea class="textarea transcript" value="{{text}}" disabled="{{recording}}" maxlength="200" placeholder="识别文字会显示在这里，也可手动输入" bindinput="onText" />
+    <view class="status" wx:if="{{hint}}">{{hint}}</view>
     <view class="error" wx:if="{{error}}">{{error}}</view>
     <button class="btn btn-plain" wx:if="{{needsSettings}}" bindtap="openSettings">前往麦克风权限设置</button>
     <button class="btn btn-primary" disabled="{{recording || preparing || !text}}" bindtap="sendTask">确认添加待办</button>

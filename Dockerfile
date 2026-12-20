@@ -15,7 +15,7 @@ RUN npm run build && npm run pack:server \
 
 FROM node:22-bookworm-slim AS runtime
 LABEL org.opencontainers.image.title="拾光待办" \
-  org.opencontainers.image.version="0.3.1" \
+  org.opencontainers.image.version="0.4.0" \
   org.opencontainers.image.licenses="Apache-2.0" \
   org.opencontainers.image.source="https://github.com/Zhoujionghan123/shiguang-todo"
 ENV NODE_ENV=production PORT=3001

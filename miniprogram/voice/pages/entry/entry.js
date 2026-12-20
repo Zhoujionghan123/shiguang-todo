@@ -1,8 +1,9 @@
 const t = require('../../../utils/tasks')
+const { parsePlan, preview } = require('../../../utils/plan')
 const api = require('../../../utils/api')
 
 Page({
-  data: { text: '', recording: false, preparing: false, error: '', needsSettings: false },
+  data: { holding: false, cancelling: false, hint: '', text: '', recording: false, preparing: false, error: '', needsSettings: false },
   onLoad() { this._context = api.context(); this._visible = true },
   onShow() { this._visible = true },
   active() { return this._visible && !this._unloaded && api.isCurrent(this._context) },
@@ -17,10 +18,13 @@ Page({
       if (!manager || typeof manager.start !== 'function' || typeof manager.stop !== 'function') throw new Error('missing')
       manager.onRecognize = result => { if (this.active() && this.data.recording) this.setData({ text: result.result || '' }) }
       manager.onStop = result => {
-        if (this.active() && this.data.recording) this.setData({ recording: false, text: t.cleanSpeech(result.result || this.data.text), error: result.result || this.data.text ? '' : '没有识别到文字，请重试或手动输入。' })
+        if (!this.active() || !this.data.recording) return
+        const text = (this._discard || this.data.cancelling) ? this._prior : t.cleanSpeech(result.result || this.data.text)
+        this.setData({ recording: false, holding: false, cancelling: false, text,
+          hint: preview(parsePlan(text, true)), error: text || this._discard ? '' : '没有识别到文字，请重试或手动输入。' })
       }
       manager.onError = () => {
-        if (this.active()) this.setData({ recording: false, preparing: false, error: '语音识别失败，请检查网络与麦克风权限后重试。' })
+        if (this.active()) this.setData({ recording: false, holding: false, cancelling: false, preparing: false, text: this._prior || this.data.text, error: '语音识别失败，请检查网络与麦克风权限后重试。' })
       }
       this._manager = manager
       return manager
@@ -28,6 +32,27 @@ Page({
       this.setData({ error: '语音插件不可用。请由管理员在微信小程序后台申请并启用 WechatSI 插件后使用真机测试；也可返回使用文字输入。' })
       return null
     }
+  },
+
+  holdStart(event) {
+    if (this.data.recording || this.data.preparing || !this.active()) return
+    this._origin = event.touches[0].clientY
+    this.setData({ holding: true, cancelling: false })
+    this.start()
+  },
+  holdMove(event) {
+    if (!this.data.holding || !event.touches.length) return
+    const cancelling = this._origin - event.touches[0].clientY > 55
+    if (cancelling !== this.data.cancelling) this.setData({ cancelling })
+  },
+  holdEnd() { this.release(this.data.cancelling) },
+  holdCancel() { this.release(true) },
+  release(discard) {
+    if (!this.data.holding) return
+    this._attempt = (this._attempt || 0) + 1
+    this._discard = discard
+    this.setData({ holding: false, preparing: false, cancelling: false })
+    this.stop()
   },
 
   start() {
@@ -55,7 +80,9 @@ Page({
     })
   },
   begin(manager) {
-    this.setData({ recording: true, preparing: false, text: '', error: '' })
+    this._discard = false
+    this._prior = this.data.text
+    this.setData({ recording: true, preparing: false, text: '', error: '', hint: '' })
     try { manager.start({ duration: 60000, lang: 'zh_CN' }) }
     catch (_) { this.setData({ recording: false, error: '无法开始识别，请使用微信真机并确认插件已启用。' }) }
   },
@@ -72,7 +99,7 @@ Page({
     if (!this.data.recording || !this._manager) return
     try { this._manager.stop() } catch (_) { this.setData({ recording: false, error: '停止识别失败，请重试。' }) }
   },
-  onText(event) { if (!this.data.recording) this.setData({ text: event.detail.value }) },
+  onText(event) { if (!this.data.recording) this.setData({ text: event.detail.value, hint: preview(parsePlan(event.detail.value, true)) }) },
   sendTask() { this.finish(true) },
   useText() { this.finish(false) },
   finish(submit) {
@@ -89,7 +116,7 @@ Page({
     this._visible = false
     this._attempt = (this._attempt || 0) + 1
     this.stop()
-    this.setData({ recording: false, preparing: false })
+    this.setData({ recording: false, preparing: false, holding: false, cancelling: false })
   },
   onUnload() {
     this._unloaded = true

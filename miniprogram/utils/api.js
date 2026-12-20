@@ -1,4 +1,5 @@
 const config = require('../config')
+const offline = require('./offline')
 const legal = require('./legal')
 
 const TOKEN_KEY = 'shiguang.token'
@@ -17,6 +18,7 @@ class ApiError extends Error {
 
 const token = () => wx.getStorageSync(TOKEN_KEY) || ''
 function writeToken(value) {
+  if (!value || value !== token()) offline.clear()
   if (value) wx.setStorageSync(TOKEN_KEY, value)
   else wx.removeStorageSync(TOKEN_KEY)
 }
@@ -119,7 +121,7 @@ function request(path, { method = 'GET', data, requestId } = {}) {
 const consented = () => wx.getStorageSync(CONSENT_KEY) === legal.VERSION
 function setConsent(value) {
   if (value) wx.setStorageSync(CONSENT_KEY, legal.VERSION)
-  else wx.removeStorageSync(CONSENT_KEY)
+  else { offline.clear(); wx.removeStorageSync(CONSENT_KEY) }
 }
 
 // The OpenID exchange is personal-data collection, so it never runs before the user agrees.

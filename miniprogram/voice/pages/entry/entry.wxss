@@ -5,3 +5,7 @@
 .sound { display:flex; height:66rpx; align-items:center; justify-content:center; margin-top:24rpx; }
 .sound view { width:8rpx; height:50rpx; margin:0 5rpx; border-radius:10rpx; background:#2f9276; animation:listen .65s ease-in-out infinite alternate; }
 @keyframes listen { from {transform:scaleY(.24)} to {transform:scaleY(1)} }
+.hold { margin:32rpx auto 0; background:linear-gradient(120deg,#174b40,#287861); color:white; padding:36rpx 10rpx; border-radius:34rpx; font-weight:600; text-align:center; transition:transform .16s; user-select:none; }
+.hold.listening { transform:scale(.97); background:#297f66; }
+.hold.cancel { background:#ab4435; }
+.status { color:var(--accent); }

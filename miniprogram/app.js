@@ -1,3 +1,4 @@
+const offline = require('./utils/offline')
 const api = require('./utils/api')
 
 const TICKET_REUSE_MS = 8 * 60 * 1000
@@ -51,7 +52,21 @@ App({
     this.globalData.tasks = tasks
     this.globalData.groups = groups
     this.globalData.revision = revision
+    this.cacheLists()
     return { tasks, groups, revision }
+  },
+
+  snapshot() {
+    if (!api.token() || !api.consented()) { offline.clear(); return null }
+    return offline.get(api.serverAddress(), this.globalData.user?.id)
+  },
+
+  cacheLists(enable = false) {
+    const { user, tasks, groups } = this.globalData
+    if (!user || !api.token() || !api.consented() || (!enable && !this.snapshot())) return false
+    const ok = offline.save(api.serverAddress(), user, tasks, groups)
+    if (!ok) this.toast('本机空间不足，离线查看已关闭')
+    return ok
   },
 
   dataChanged() { this._dataGeneration = (this._dataGeneration || 0) + 1 },
@@ -124,6 +139,7 @@ App({
   },
 
   clearIdentity() {
+    offline.clear()
     this.dataChanged()
     this.globalData.user = null
     this.globalData.tasks = []
