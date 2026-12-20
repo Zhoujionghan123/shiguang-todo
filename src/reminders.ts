@@ -71,6 +71,13 @@ function scheduleWeb(tasks: Task[], onFire: (task: Task) => void) {
 // Reschedules only when the set of upcoming reminders changes, because polling reloads the task list often.
 export function syncReminders(tasks: Task[], onFire: (task: Task) => void, onError: (message: string) => void) {
   const due = upcoming(tasks)
+  if (window.desktop?.setReminders) {
+    const items = due.map(task => ({ id: task.id, at: Date.parse(task.remindAt!), body: task.title + '（' + reminderLabel(task.remindAt!) + '）' }))
+    void window.desktop.setReminders(items).then(supported => {
+      if (!supported && items.length) onError('系统通知不可用，请检查通知设置')
+    }).catch(() => onError('桌面提醒同步失败，请刷新待办'))
+    return
+  }
   const next = due.map(task => `${task.id}:${task.remindAt}:${task.title}`).join('|')
   if (next === signature) return
   signature = next

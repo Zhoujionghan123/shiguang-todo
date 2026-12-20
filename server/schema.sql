@@ -77,3 +77,13 @@ CREATE TABLE IF NOT EXISTS wechat_reminders (
   CONSTRAINT wechat_reminders_task_fk FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
   CONSTRAINT wechat_reminders_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS task_submissions (
+  user_id INT UNSIGNED NOT NULL,
+  request_id VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  payload_hash CHAR(64) CHARACTER SET ascii NOT NULL,
+  task_id INT UNSIGNED NOT NULL,
+  PRIMARY KEY (user_id, request_id),
+  CONSTRAINT submissions_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT submissions_task_fk FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

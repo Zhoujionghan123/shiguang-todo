@@ -119,7 +119,7 @@ export default function App() {
   useEffect(() => {
     void refreshSession()
     const interval = setInterval(() => setDate(localDate()), 60000)
-    const expired = () => { if (!isWidget) syncReminders([], () => {}, message => notify(message, true)); applyIdentity(null); setBooting(false); setAuthError('登录已过期，请重新登录。') }
+    const expired = () => { if (!isWidget || window.desktop?.setReminders) syncReminders([], () => {}, message => notify(message, true)); applyIdentity(null); setBooting(false); setAuthError('登录已过期，请重新登录。') }
     window.addEventListener('session-expired', expired)
     return () => { sessionRequest.current++; voiceVersion.current++; voice.current?.stop(); voice.current = null; clearInterval(interval); clearTimeout(toastTimer.current); window.removeEventListener('session-expired', expired) }
   }, [applyIdentity, refreshSession])
@@ -137,12 +137,12 @@ export default function App() {
       setLoadError('')
       setTasks(taskResult.tasks); setGroups(groupResult.groups)
       setActiveGroup(current => current !== null && !groupResult.groups.some(group => group.id === current) ? null : current)
-      if (!isWidget) syncReminders(taskResult.tasks, task => notify(`提醒：${task.title}`), message => notify(message, true))
+      if (!isWidget || window.desktop?.setReminders) syncReminders(taskResult.tasks, task => notify(`提醒：${task.title}`), message => notify(message, true))
     } catch (err) { if (request === dataRequest.current && !silent) setLoadError((err as Error).message) } finally { if (request === dataRequest.current) setLoading(false) }
   }, [notify])
   const loadData = useCallback(() => fetchData(false), [fetchData])
   useEffect(() => { if (user) void loadData() }, [user, loadData])
-  useEffect(() => subscribeToChanges(kind => { if (kind === 'auth') { if (!isWidget) syncReminders([], () => {}, message => notify(message, true)); void refreshSession() } else void loadData() }), [refreshSession, loadData, notify])
+  useEffect(() => subscribeToChanges(kind => { if (kind === 'auth') { if (!isWidget || window.desktop?.setReminders) syncReminders([], () => {}, message => notify(message, true)); void refreshSession() } else void loadData() }), [refreshSession, loadData, notify])
   useEffect(() => {
     if (!user) return
     let checking = false
@@ -163,8 +163,12 @@ export default function App() {
     return () => { clearInterval(timer); window.removeEventListener('focus', wake); window.removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake) }
   }, [user, fetchData])
   useEffect(() => {
-    if (!user || isWidget || revision.current === undefined) return
+    if (!user || (isWidget && !window.desktop?.setReminders) || revision.current === undefined) return
     const refill = () => { if (identity.current === user.id) syncReminders(tasks, task => notify(`提醒：${task.title}`), message => notify(message, true)) }
+    if (window.desktop?.setReminders) {
+      window.addEventListener('focus', refill)
+      return () => window.removeEventListener('focus', refill)
+    }
     const timer = setInterval(refill, 60000)
     return () => clearInterval(timer)
   }, [user, tasks, notify])

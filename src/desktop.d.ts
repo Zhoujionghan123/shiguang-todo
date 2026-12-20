@@ -7,6 +7,7 @@ interface DesktopBridge {
   getWidgetView(userId: number): Promise<string | null>
   setWidgetView(userId: number, view: string): Promise<void>
   setPinned(value: boolean): Promise<boolean>
+  setReminders?(items: { id: number; at: number; body: string }[]): Promise<boolean>
   notify(title: string, body: string): Promise<boolean>
   minimize(): Promise<void>
   closeWidget(): Promise<void>

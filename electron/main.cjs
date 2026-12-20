@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, dialog, Menu, Tray, ipcMain, screen, net, nativeImage, Notification } = require('electron')
+const { app, powerMonitor, BrowserWindow, globalShortcut, dialog, Menu, Tray, ipcMain, screen, net, nativeImage, Notification } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
@@ -11,6 +11,12 @@ const WIDGET_MIN_HEIGHT = 420
 const registeredWindows = new Map()
 const isDev = process.argv.includes('--dev')
 const iconPath = path.join(__dirname, isDev ? '../public/icon.png' : '../dist/icon.png')
+const reminders = require('./reminder-scheduler.cjs').createScheduler(({ body }) => {
+  if (!Notification.isSupported()) return
+  const notification = new Notification({ title: '拾光待办提醒', body, icon: iconPath })
+  notification.on('click', revealCurrentMode)
+  notification.show()
+})
 const lock = app.requestSingleInstanceLock()
 let mainWindow
 let widgetWindow
@@ -111,7 +117,9 @@ function savePreferences() {
   captureWidgetPreferences()
   try {
     fs.mkdirSync(path.dirname(preferencesPath), { recursive: true })
-    fs.writeFileSync(preferencesPath, JSON.stringify(preferences, null, 2), 'utf8')
+    const temp = preferencesPath + '.' + process.pid + '.tmp'
+    fs.writeFileSync(temp, JSON.stringify(preferences, null, 2), 'utf8')
+    fs.renameSync(temp, preferencesPath)
   } catch (error) {
     console.warn('无法保存窗口偏好：', error.message)
   }
@@ -283,6 +291,7 @@ function registerDesktopIPC() {
       requireConnectionSender(event)
       ++switchVersion
       closePrompt?.abort()
+      reminders.replace([])
       const oldWindows = [mainWindow, widgetWindow].filter(isAlive)
       mainWindow = undefined
       widgetWindow = undefined
@@ -328,6 +337,13 @@ function registerDesktopIPC() {
     applyWidgetPin()
     savePreferences()
     return preferences.pinned
+  })
+  powerMonitor.on('resume', reminders.check)
+  ipcMain.handle('desktop:reminders', (event, items) => {
+    const sender = requireSender(event)
+    // A hidden window can finish a stale fetch after a mode switch.
+    if (registeredWindows.get(event.sender).kind === currentMode() || sender.isVisible()) reminders.replace(items)
+    return Notification.isSupported()
   })
   ipcMain.handle('desktop:notify', (event, title, body) => {
     requireSender(event)

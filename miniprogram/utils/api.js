@@ -76,12 +76,13 @@ async function connectServer(value) {
   return { changed: true, address }
 }
 
-function request(path, { method = 'GET', data } = {}) {
+function request(path, { method = 'GET', data, requestId } = {}) {
   const snapshot = context()
   return new Promise((resolve, reject) => {
     let url
     try { url = `${apiBase()}/api${path}` } catch (error) { reject(error); return }
     const header = { 'X-Shiguang-Auth': 'token' }
+    if (requestId) header['Idempotency-Key'] = requestId
     const current = token()
     if (current) header.Authorization = `Bearer ${current}`
     let actual = method

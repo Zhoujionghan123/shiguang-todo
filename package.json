@@ -1,6 +1,6 @@
 {
   "name": "shiguang-todo",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "拾光待办：基于要事第一的轻量个人计划工具",
   "author": "Shiguang",
   "license": "Apache-2.0",
@@ -8,6 +8,7 @@
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
+    "mini:prepare": "node scripts/prepare-mini.mjs",
     "prebuild": "node scripts/prepare-icon.mjs",
     "predev": "node scripts/prepare-icon.mjs",
     "dev": "concurrently -k -n api,web \"node --watch server/index.js\" \"vite --host 127.0.0.1\"",

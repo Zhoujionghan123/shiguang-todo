@@ -13,7 +13,7 @@ const VIEWS = [
 Page({
   data: {
     views: VIEWS, view: 'all', quick: '', adding: false, loading: true, error: '', guest: false,
-    sections: [], quadrants: [], completed: [], groupName: '', progress: 0, todayCount: 0,
+    sections: [], quadrants: [], completed: [], groupName: '', progress: 0, todayCount: 0, overdueCount: 0, ready: false, failed: [],
     year: 0, month: 0, cells: [], selected: '', dayItems: [], weekdays: '一二三四五六日'.split(''),
   },
 
@@ -28,15 +28,26 @@ Page({
     const show = this._showGeneration
     const snapshot = api.context()
     try {
+      const start = Date.now()
       const user = await app.ensureLogin()
+      const authenticated = Date.now()
       if (!this.isShown(show, snapshot)) return
       this.setData({ guest: !user })
-      if (!user) return
+      if (!user) {
+        this.setData({ sections: [], completed: [], dayItems: [], quadrants: [], cells: [], quick: '', failed: [], ready: false })
+        return
+      }
       if (app.globalData.tasks.length || app.globalData.revision != null) {
         this.setData({ loading: false, error: '' })
         this.render()
       }
       await this.refresh()
+      if (this.isShown(show, snapshot) && this.data.ready) {
+        const loaded = Date.now()
+        wx.nextTick?.(() => console.info('[拾光] 待办加载耗时(ms)', {
+          auth: authenticated - start, load: loaded - authenticated, render: Date.now() - loaded,
+        }))
+      }
     } catch (error) {
       if (this.isShown(show, snapshot)) this.setData({ loading: false, error: error.message })
     } finally {
@@ -69,11 +80,13 @@ Page({
       const revision = await app.syncRevision()
       if (!this.isShown(show, snapshot)) return
       if (this.data.error || this.data.loading || revision === null || revision !== app.globalData.revision) await this.refresh()
-      else this.render() // Recompute local calendar labels when the device crosses midnight.
+      else if (this._renderDay !== t.localDate()) this.render()
     } catch (error) {
       if (this.isShown(show, snapshot)) this.setData({ loading: false, error: error.message })
     } finally { if (this.isShown(show, snapshot)) this._checking = false }
   },
+
+  retry() { return this.onShow() },
 
   async onPullDownRefresh() {
     if (this.data.guest) { wx.stopPullDownRefresh(); return }
@@ -96,6 +109,7 @@ Page({
   render() {
     const { tasks, groups, groupFilter = null } = app.globalData
     const today = t.localDate()
+    this._renderDay = today
     const group = groups.find(g => g.id === groupFilter)
     if (groupFilter !== null && !group) app.globalData.groupFilter = null
     const groupId = group ? group.id : null
@@ -103,6 +117,8 @@ Page({
     const { view, year, month, selected } = this.data
     const dueToday = scoped.filter(task => task.dueDate === today)
     const update = {
+      ready: true, loading: false,
+      overdueCount: scoped.filter(task => !task.completed && task.dueDate && task.dueDate < today).length,
       groupName: group ? group.name : '',
       todayCount: dueToday.filter(task => !task.completed).length,
       progress: dueToday.length ? Math.round(dueToday.filter(task => task.completed).length / dueToday.length * 100) : 0,
@@ -129,12 +145,15 @@ Page({
 
   shiftMonth(event) {
     const date = new Date(this.data.year, this.data.month + Number(event.currentTarget.dataset.step), 1)
-    this.setData({ year: date.getFullYear(), month: date.getMonth() })
+    const today = t.localDate()
+    const first = t.localDate(date)
+    this.setData({ year: date.getFullYear(), month: date.getMonth(), selected: first.slice(0, 7) === today.slice(0, 7) ? today : first })
     this.render()
   },
 
   pickDay(event) {
-    this.setData({ selected: event.currentTarget.dataset.date })
+    const selected = event.currentTarget.dataset.date
+    this.setData({ selected, year: Number(selected.slice(0, 4)), month: Number(selected.slice(5, 7)) - 1 })
     this.render()
   },
 
@@ -149,33 +168,64 @@ Page({
         recognized: ({ text, submit }) => {
           if (!api.isCurrent(snapshot)) return
           const cleaned = t.cleanSpeech(text)
+          if (submit === true) { this.submitDraft(cleaned, true); return }
+          if (this.data.quick) {
+            this.onQuick({ detail: { value: (this.data.quick + ' ' + cleaned).slice(0, 200) } })
+            return
+          }
           this._spokenQuick = cleaned
           this.setData({ quick: cleaned })
-          if (submit === true) this.add()
         },
       },
       fail: () => { if (api.isCurrent(snapshot)) app.toast('语音页面暂不可用，请使用文字输入') },
     })
   },
 
-  async add() {
-    const { quick, adding, view, selected } = this.data
-    if (!quick.trim() || adding) return
-    const snapshot = api.context()
-    const parsed = this._spokenQuick === quick ? t.parseSpeech(quick) : t.parseQuick(quick)
+  add() {
+    return this.submitDraft(this.data.quick, this._spokenQuick === this.data.quick, true)
+  },
+
+  submitDraft(quick, spoken, fromInput = false) {
+    const { view, selected } = this.data
+    const parsed = spoken ? t.parseSpeech(quick) : t.parseQuick(quick)
     if (!parsed.title) return
     const dueDate = parsed.dueDate || (view === 'today' ? t.localDate() : view === 'calendar' ? selected : null)
-    this.setData({ adding: true })
-    try {
-      const { task } = await api.request('/tasks', { method: 'POST', data: { title: parsed.title, dueDate, groupId: app.globalData.groupFilter || null } })
-      api.assertCurrent(snapshot)
-      app.dataChanged()
-      app.globalData.tasks = [task, ...app.globalData.tasks]
+    if (fromInput) {
       this._spokenQuick = null
       this.setData({ quick: '' })
+    }
+    return this.sendDraft({ title: parsed.title, dueDate, groupId: app.globalData.groupFilter || null })
+  },
+
+  retryDraft(event) {
+    const failed = this.data.failed.slice()
+    const index = failed.findIndex(d => d.key === Number(event.currentTarget.dataset.key))
+    if (index < 0) return
+    const [draft] = failed.splice(index, 1)
+    this.setData({ failed })
+    return this.sendDraft(draft.data, draft.requestId)
+  },
+
+  async sendDraft(data, requestId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2).padEnd(12, '0')) {
+    const snapshot = api.context()
+    this._sending = (this._sending || 0) + 1
+    this.setData({ adding: true })
+    try {
+      const { task } = await api.request('/tasks', { method: 'POST', data, requestId })
+      api.assertCurrent(snapshot)
+      app.dataChanged()
+      app.globalData.tasks = [task, ...app.globalData.tasks.filter(item => item.id !== task.id)]
       this.render()
       wx.showToast({ title: '待办已添加', icon: 'success' })
-    } catch (error) { if (api.isCurrent(snapshot)) app.toast(error) } finally { if (api.isCurrent(snapshot)) this.setData({ adding: false }) }
+    } catch (error) {
+      if (api.isCurrent(snapshot)) {
+        const key = this._draftKey = (this._draftKey || 0) + 1
+        this.setData({ failed: [...this.data.failed, { key, data, requestId, message: error.message }] })
+      }
+    } finally {
+      this._sending--
+      if (api.isCurrent(snapshot)) this.setData({ adding: this._sending > 0 })
+    }
   },
 
   async toggle(event) {

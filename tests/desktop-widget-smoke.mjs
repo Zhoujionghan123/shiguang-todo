@@ -237,6 +237,17 @@ try {
   await expect(restored.getByLabel('挂件视图')).toBeVisible({ timeout: 30000 });
   await expect(restored.getByLabel('挂件视图')).toHaveValue('calendar');
   expect(await restored.evaluate(() => window.desktop.kind)).toBe('widget');
+  const created = await restored.evaluate(async () => {
+    const response = await fetch('/api/tasks', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '独立挂件提醒', remindAt: new Date(Date.now() + 3500).toISOString() }),
+    });
+    return response.status;
+  });
+  expect(created).toBe(201);
+  await restored.getByLabel('刷新待办', { exact: true }).click();
+  await expect.poll(() => desktop.evaluate(() => globalThis.smokeNotifications), { timeout: 9000 })
+    .toEqual([expect.stringContaining('独立挂件提醒')]);
   const restoredDetails = await widgetDetails();
   expect(restoredDetails.bounds).toEqual(savedBounds);
   expect(restoredDetails.pinned).toBe(false);

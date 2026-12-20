@@ -53,15 +53,15 @@ WECHAT_APP_SECRET=32 位 AppSecret
 
 ### 2.2 配置并运行小程序
 
-1. 安装[微信开发者工具](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html)，选择「导入项目」，目录选择仓库中的 `miniprogram/`。
-2. 将 `miniprogram/project.config.json` 中的 `appid` 改为你的 AppID。仓库中的 `touristappid` 只是占位值，无法使用微信登录。
-3. 将 `miniprogram/config.js` 中的 `API_BASE` 改为服务端地址，例如 `https://todo.example.com`。只填写协议、域名和可选端口，末尾不要加 `/`。保留示例地址时，小程序会提示先完成配置。
+1. 安装[微信开发者工具](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html)。将项目根目录的 `miniprogram.local.example.json` 复制为 `miniprogram.local.json`。
+2. 将 `appid` 改成微信小程序 AppID，`apiBase` 改为服务端 HTTPS 地址，只填写协议、域名和可选端口，不含末尾斜杠。不要填写 AppSecret。
+3. 在项目根目录运行 `npm run mini:prepare`。在微信开发者工具中导入 `release/0.3.1/miniprogram/`，每次修改源码后重新生成。仓库中 `miniprogram/` 保留占位配置，方便多人协作。
 4. 在微信公众平台「开发管理 → 开发设置 → 服务器域名」中，将同一地址加入 **request 合法域名**。微信要求该域名使用 HTTPS 并已完成 ICP 备案，使用非 443 端口时也要一并配置。
 5. 在开发者工具中编译预览。调试阶段可在详情中暂时关闭域名校验，正式上传前必须重新开启。
 
 ### 2.3 登录与绑定
 
-- **协议与隐私同意**：登录页底部有「我已阅读并同意《用户服务协议》和《隐私政策》」，默认不勾选。未同意时点击登录、注册或微信一键登录会弹窗请求同意，选择「不同意」则留在原页，不发起任何请求。同意前不调用 `wx.login`，也不收集账户信息。同意记录保存在本机，协议版本（`miniprogram/utils/legal.js` 中的 `VERSION`）变更后需重新同意。
+- **协议与隐私同意**：登录页底部有「我已阅读并同意《用户服务协议》和《隐私政策》」，默认不勾选。未同意时点击登录、注册或微信一键登录会提示用户自行勾选，关闭提示仍停留在原页，不发起任何请求。同意前不调用 `wx.login`，也不收集账户信息。同意记录保存在本机，协议版本（`miniprogram/utils/legal.js` 中的 `VERSION`）变更后需重新同意。
 - **游客浏览与取消登录**：未登录时，待办、分组和我的三个页面显示介绍和「登录 / 注册」按钮，不会强制跳转。登录页由按钮叠加打开，可用返回键或「暂不登录，先看看」退出。
 - **协议页与撤回同意**：「我的」页可查看两份协议、进入意见反馈，也可撤回同意；撤回后退出登录，并不再调用微信登录。
 - **首次登录时绑定**：第一次用邮箱和密码登录或注册时，表单下方的「绑定当前微信，下次打开自动登录」默认勾选，登录成功即完成绑定，不需要再输一次密码。取消勾选则只登录、不绑定。

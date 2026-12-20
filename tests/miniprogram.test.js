@@ -174,7 +174,10 @@ test('小程序端到端：微信票据注册绑定、任务增改删、解绑�
     assert.ok(api.token());
 
     const { groups } = await api.request('/groups');
-    const { task } = await api.request('/tasks', { method: 'POST', data: { title: '小程序待办', groupId: groups[0].id, dueDate: tasks.localDate() } });
+    const create = { method: 'POST', requestId: randomUUID(), data: { title: '小程序待办', groupId: groups[0].id, dueDate: tasks.localDate() } };
+    const [{ task }, repeated] = await Promise.all([api.request('/tasks', create), api.request('/tasks', create)]);
+    assert.equal(task.id, repeated.task.id);
+    await assert.rejects(api.request('/tasks', { ...create, data: { title: '另一条' } }), { status: 409 });
     const beforeLoad = calls.length;
     const snapshot = await loadApp().loadData();
     assert.equal(calls.length - beforeLoad, 1, '新版服务端一次加载版本、任务和分组');
@@ -240,7 +243,7 @@ test('小程序免登：首次登录绑定微信，再次打开与会话失效�
     // Declining the agreement prompt collects nothing, and "暂不登录" returns to the tasks tab.
     const declined = pageInstance(loadPage('pages/login/login', app));
     await declined.onShow();
-    wx.showModal = ({ success }) => success({ confirm: false });
+    wx.showModal = ({ success }) => success?.({ confirm: false });
     const requestsBefore = calls.length;
     await declined.wechatLogin();
     await declined.submit({ detail: { value: { email: emails[0], password: 'auto-password-1' } } });
@@ -310,7 +313,7 @@ test('审核合规：未同意不调用微信登录，游客可浏览与取消�
   Object.assign(wx, {
     login: ({ success }) => { logins++; success({ code: 'code' }); },
     navigateTo: ({ url }) => state.navigations.push(url),
-    showModal: ({ success }) => success(modal),
+    showModal: ({ success }) => success?.(modal),
   });
   const app = loadApp(); app.onLaunch();
   const legal = require('../miniprogram/utils/legal.js');
@@ -355,7 +358,10 @@ test('审核合规：未同意不调用微信登录，游客可浏览与取消�
 
     modal = { confirm: true };
     await login.wechatLogin();
-    assert.equal(api.consented(), true, '同意弹窗后记录同意');
+    assert.equal(api.consented(), false, '提示弹窗不能代替勾选');
+    login.toggleAgree();
+    await login.wechatLogin();
+    assert.equal(api.consented(), true);
     assert.equal(logins, 1);
 
     // Withdrawing consent stops WeChat login and signs out.
@@ -465,7 +471,7 @@ test('换服与退出：已 resolve 的旧任务不能写入 UI，迟到的退�
     const logout = api.logout();
     await adding;
     assert.deepEqual(app.globalData.tasks, []);
-    assert.equal(page.data.quick, '旧任务');
+    assert.equal(page.data.quick, '', '切换账户后不恢复旧草稿');
     assert.equal(state.toasts.length, 0);
     await assert.rejects(switching, { status: -1 });
     const oldLogin = api.request('/auth/login', { method: 'POST' });
@@ -535,6 +541,7 @@ test('自动同步：先 revision 再列表，仅变化刷新，五秒轮询、�
     const before = state.calls.length; await page.syncTick(); assert.equal(state.calls.length, before);
     syncError = 500;
     await page.onShow(); assert.match(page.data.error, /无法连接/); assert.equal(timers.size, 1);
+    assert.equal(page.data.ready, true); assert.ok(page.data.sections.length, "弱网保留上次的列表");
     const failedCount = taskFetches;
     syncError = 0; revision = 3;
     await page.syncTick(); assert.equal(taskFetches, failedCount + 1); assert.equal(page.data.error, '');
@@ -758,4 +765,45 @@ test('语音生命周期：隐藏后迟到权限不启动录音，旧识别不�
     manager.onRecognize({ result: '旧文字' }); manager.onStop({ result: '旧文字' });
     assert.equal(page.data.text, ''); assert.equal(page.data.recording, false);
   } finally { page.onUnload(); config.API_BASE = original; delete globalThis.requirePlugin; }
+});
+
+test('小程序：连续录入不丢草稿，失败重试沿用原日期、分组和请求编号，切月同步选日', async () => {
+  const original = config.API_BASE;
+  config.API_BASE = 'https://draft.test';
+  const pending = [];
+  uiWx(options => pending.push(options));
+  const app = loadApp();
+  const page = pageInstance(loadPage('pages/tasks/tasks', app));
+  try {
+    page.onLoad();
+    page.setData({ view: 'calendar', year: 2032, month: 11, selected: '2032-12-30' });
+    page.shiftMonth({ currentTarget: { dataset: { step: 1 } } });
+    assert.equal(page.data.selected, '2033-01-01');
+    page.pickDay({ currentTarget: { dataset: { date: '2032-12-31' } } });
+    assert.equal(page.data.year, 2032);
+    assert.equal(page.data.month, 11);
+    app.globalData.groupFilter = 9;
+    page.onQuick({ detail: { value: '第一条' } });
+    const a = page.add();
+    page.onQuick({ detail: { value: '第二条' } });
+    const b = page.add();
+    page.onQuick({ detail: { value: '未提交的草稿' } });
+    pending[1].success({ statusCode: 201, data: { task: { id: 2, ...pending[1].data } } });
+    await b;
+    pending[0].fail();
+    await a;
+    assert.equal(page.data.quick, '未提交的草稿');
+    assert.equal(page.data.failed.length, 1);
+    page.setData({ selected: '2033-02-01' });
+    const event = { currentTarget: { dataset: { key: page.data.failed[0].key } } };
+    const retry = page.retryDraft(event);
+    page.retryDraft(event);
+    assert.equal(pending.length, 3);
+    assert.equal(pending[2].header['Idempotency-Key'], pending[0].header['Idempotency-Key']);
+    assert.deepEqual(pending[2].data, { title: '第一条', groupId: 9, dueDate: '2032-12-31' });
+    pending[2].success({ statusCode: 201, data: { task: { id: 1, ...pending[2].data } } });
+    await retry;
+    assert.equal(page.data.quick, '未提交的草稿');
+    assert.equal(app.globalData.tasks.length, 2);
+  } finally { config.API_BASE = original; }
 });

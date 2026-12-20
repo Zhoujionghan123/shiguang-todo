@@ -35,19 +35,16 @@ Page({
   },
   openDoc(event) { app.openDoc(event.currentTarget.dataset.type) },
 
-  // Declining keeps the user on this page; nothing is collected until they agree.
-  requireConsent() {
-    if (this.data.agreed && api.consented()) return Promise.resolve(true)
-    return new Promise(resolve => wx.showModal({
-      title: '用户协议与隐私政策',
-      content: '登录或注册前，请阅读并同意《用户服务协议》和《隐私政策》。我们仅为登录和同步待办处理你的称呼、邮箱及微信标识（OpenID）。',
-      confirmText: '同意', cancelText: '不同意',
-      success: ({ confirm }) => {
-        if (confirm) { api.setConsent(true); this.setData({ agreed: true }) }
-        resolve(Boolean(confirm))
-      },
-      fail: () => resolve(false),
-    }))
+  // Consent only comes from the user ticking the checkbox themselves; never agree on their behalf.
+  consentGiven() {
+    if (this.data.agreed && api.consented()) return true
+    wx.showModal({
+      title: '请先阅读并同意协议',
+      content: '请先阅读《用户服务协议》和《隐私政策》，再勾选页面底部的“我已阅读并同意”复选框后继续。',
+      showCancel: false,
+      confirmText: '我知道了',
+    })
+    return false
   },
 
   skip() {
@@ -56,7 +53,7 @@ Page({
   },
 
   async wechatLogin() {
-    if (this.data.busy || this.data.connecting || !await this.requireConsent()) return
+    if (this.data.busy || this.data.connecting || !this.consentGiven()) return
     const snapshot = api.context()
     this.setData({ busy: true, error: '' })
     try {
@@ -100,7 +97,7 @@ Page({
   async submit(event) {
     if (this.data.busy || this.data.connecting) return
     const { name = '', email = '', password = '' } = event.detail.value
-    if (!await this.requireConsent()) return
+    if (!this.consentGiven()) return
     const snapshot = api.context()
     const data = this.data.register ? { name: name.trim(), email: email.trim(), password } : { email: email.trim(), password }
     this.setData({ busy: true, error: '' })

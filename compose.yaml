@@ -2,7 +2,7 @@ name: shiguang-todo
 
 services:
   app:
-    image: shiguang-todo:0.3.0
+    image: shiguang-todo:0.3.1
     build:
       context: .
     ports:

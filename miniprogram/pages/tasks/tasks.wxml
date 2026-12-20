@@ -28,15 +28,17 @@
     <view class="sun"></view>
     <view>
       <view class="title">{{groupName || '我的待办'}}</view>
-      <view class="subtitle">{{loading ? "正在同步今日安排…" : "今日待办 " + todayCount + " 件 · 已完成 " + progress + "%"}}</view>
+      <view class="subtitle">{{loading ? "正在同步今日安排…" : "今日待办 " + todayCount + " 件 · 完成 " + progress + "%"}}</view>
     </view>
     <view class="meter"><view style="width: {{progress}}%"></view></view>
     <view class="clear" wx:if="{{groupName}}" bindtap="clearGroup">全部分组</view>
   </view>
 
+  <view class="overdue-note" wx:if="{{overdueCount}}">另有 {{overdueCount}} 件逾期待办</view>
+  <view class="date-target" wx:if="{{view === 'calendar'}}">添加到 {{selected}} · 输入日期可覆盖</view>
   <view class="quick card">
     <input class="input quick-input" value="{{quick}}" placeholder="记一件小事，可用“明天 买菜”" maxlength="200" confirm-type="done" bindinput="onQuick" bindconfirm="add" />
-    <button class="add" size="mini" disabled="{{adding || !quick}}" bindtap="add">添加</button>
+    <button class="add" size="mini" disabled="{{!quick}}" bindtap="add">添加</button>
     <view class="more speak" aria-role="button" aria-label="语音快捷输入" bindtap="voice"><text class="wave">▎▍▎</text>语音</view>
     <view class="more" bindtap="create">详细</view>
   </view>
@@ -47,7 +49,16 @@
     </view>
   </scroll-view>
 
-  <view class="error" wx:if="{{error}}">{{error}}</view>
+  <view class="pending-note" wx:if="{{adding}}">正在保存…</view>
+  <view class="card failed" wx:for="{{failed}}" wx:key="key">
+    <view>{{item.data.title}} {{item.data.dueDate || ''}}</view>
+    <view class="error">{{item.message}} · 请先检查是否已保存</view>
+    <button size="mini" data-key="{{item.key}}" bindtap="retryDraft">重新提交</button>
+  </view>
+  <view class="error" wx:if="{{error}}">{{ready ? '同步失败，保留上次内容。' : ''}}{{error}}
+    <button size="mini" bindtap="retry">重试</button>
+  </view>
+  <block wx:if="{{error && !ready}}"></block>
   <view wx:elif="{{loading}}" aria-label="正在加载"><view class="skeleton" wx:for="{{[1,2,3]}}" wx:key="*this"></view></view>
 
   <block wx:elif="{{view === 'all' || view === 'today'}}">

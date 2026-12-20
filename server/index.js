@@ -1,6 +1,6 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer as createHttpsServer } from 'node:https';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -305,13 +305,32 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier
 
   app.post('/api/tasks', async (req, res) => {
     const input = taskInput(req.body);
+    const requestId = req.get('Idempotency-Key');
+    if (requestId !== undefined && !/^[A-Za-z0-9_-]{12,80}$/.test(requestId)) fail('提交编号无效');
+    const digest = requestId && createHash('sha256').update(JSON.stringify(input)).digest('hex');
     const task = await transaction(pool, async (connection) => {
+      if (requestId) {
+        // Serialize concurrent retries for this owner, including the first insert.
+        await connection.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [req.auth.user.id]);
+        const [prior] = await connection.execute(
+          'SELECT t.*, s.payload_hash FROM task_submissions s JOIN tasks t ON t.id=s.task_id AND t.user_id=s.user_id WHERE s.user_id=? AND s.request_id=? FOR UPDATE',
+          [req.auth.user.id, requestId],
+        );
+        if (prior.length) {
+          if (prior[0].payload_hash !== digest) fail('提交编号已用于另一条待办', 409);
+          return publicTask(prior[0]);
+        }
+      }
       await checkTaskGroup(connection, req.auth.user.id, input.groupId);
       const [result] = await connection.execute(
         `INSERT INTO tasks
          (user_id, title, notes, group_id, priority, important, start_date, due_date, remind_at, completed, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, UTC_TIMESTAMP(3))`,
         [req.auth.user.id, input.title, input.notes, input.groupId, input.priority, input.important, input.startDate, input.dueDate, input.remindAt],
+      );
+      if (requestId) await connection.execute(
+        'INSERT INTO task_submissions (user_id, request_id, payload_hash, task_id) VALUES (?, ?, ?, ?)',
+        [req.auth.user.id, requestId, digest, result.insertId],
       );
       await bumpRevision(connection, req.auth.user.id);
       const [rows] = await connection.execute('SELECT * FROM tasks WHERE user_id = ? AND id = ?', [req.auth.user.id, result.insertId]);
