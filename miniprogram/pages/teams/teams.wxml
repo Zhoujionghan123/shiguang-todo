@@ -7,7 +7,13 @@
     <picker disabled="{{busy}}" range="{{spaces}}" range-key="name" bindchange="select">{{space.name}} · {{space.members.length}} 人 ▾</picker>
     <button wx:if="{{owner}}" size="mini" data-action="invite" bindtap="act">生成邀请码</button>
     <view wx:if="{{code}}" bindtap="copy">{{code}} · 点击复制，24 小时内单次使用，新码替换旧码</view>
-    <input disabled="{{busy}}" data-key="title" value="{{title}}" bindinput="input" placeholder="添加共享任务" maxlength="200"/>
+    <view wx:if="{{stale}}">同步失败，保留上次内容</view>
+    <view wx:if="{{space.events.length}}">最新动态 · {{space.events[0].name}} · {{space.events[0].message}}</view>
+    <view wx:for="{{space.members}}" wx:key="id">{{item.name}} #{{item.id}}
+      <button size="mini" wx:if="{{owner && item.id !== me}}" data-member="{{item.id}}" bindtap="remove">移除</button>
+    </view>
+    <button size="mini" wx:if="{{!owner}}" bindtap="remove">退出空间</button>
+    <input disabled="{{busy}}" data-key="title"  value="{{title}}" bindinput="input" placeholder="添加共享任务" maxlength="200"/>
     <view class="line"><picker disabled="{{busy}}" range="{{people}}" range-key="name" value="{{who}}" bindchange="choose">{{people[who].name}} ▾</picker>
     <button size="mini" data-action="add" bindtap="act">添加</button></view>
     <view><switch checked="{{mine}}" bindchange="filter"/>只看指派给我</view>
@@ -15,6 +21,10 @@
       <view wx:if="{{!mine || item.assignee === me}}" class="line">
         <text data-action="toggle" data-item="{{item.id}}" data-done="{{item.done}}" bindtap="act">{{item.done ? '✓' : '○'}} {{item.title}}</text>
         <picker disabled="{{busy || !owner}}" range="{{people}}" range-key="name" value="{{item.index}}" data-action="assign" data-item="{{item.id}}" bindchange="act">{{people[item.index].name}}{{owner ? ' ▾' : ''}}</picker>
+      </view>
+      <view wx:if="{{!mine || item.assignee === me}}">
+        <view wx:for="{{item.comments}}" wx:key="id" wx:for-item="note">{{note.name}} · {{note.message}}</view>
+        <button size="mini" data-item="{{item.id}}" bindtap="discuss">写评论</button>
       </view>
     </block>
   </view>

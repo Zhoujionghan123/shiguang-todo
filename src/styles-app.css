@@ -28,3 +28,4 @@
 .teams button,.team-open{background:#edf4ff;color:#305da5}
 .team-open{padding:6px 12px;border-radius:10px;font-size:13px;margin-bottom:8px}
 .teams [role=alert]{color:#b33}
+.teams summary{cursor:pointer;color:#355b99}.teams p,.teams small{overflow-wrap:anywhere}.teams button:disabled{opacity:.55}

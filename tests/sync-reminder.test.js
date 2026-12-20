@@ -269,5 +269,12 @@ test('共享空间隔离、一次性邀请、成员指派和完成权限', async
     await post(b,{action:'toggle',team,item,done:true});
     assert.equal((await list(a)).spaces[0].items[0].done,1);
     assert.deepEqual((await call('GET','/api/tasks',{token:b})).tasks,[]);
+    await post(b,{action:'comment',team,item,message:'请复核'});
+    assert.equal((await list(a)).spaces[0].events[0].message,'请复核');
+    await post(b,{action:'remove',team,member:(await list(a)).me},403);
+    await post(a,{action:'remove',team,member:(await list(b)).me});
+    assert.equal((await list(a)).spaces[0].items[0].assignee,null);
+    await post(b,{action:'comment',team,item,message:'禁止'},404);
+    assert.deepEqual((await list(b)).spaces,[]);
   });
 });

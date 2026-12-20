@@ -2,7 +2,11 @@
 
 一款围绕「要事第一」设计的多端待办工具。支持个人账号、任务分组、优先级、重要性、截止日期、四象限、日历与甘特图，以及可置顶的桌面挂件、快捷录入和系统托盘。
 
-当前版本：**0.7.0**。Windows 客户端可用，macOS 已提供 Intel / Apple Silicon 构建入口，尚待真机验收。网页支持 iPhone / iPad 响应式布局。新增 Android / iOS App 工程（Capacitor）和微信小程序，均连接 HTTPS 服务端，尚未在真机上验收。服务端可在本机或 Docker 中运行，默认只接受本机连接，可按需开启局域网 HTTP 或 HTTPS 远程访问。
+当前版本：**0.7.1**。Windows 客户端可用，macOS 已提供 Intel / Apple Silicon 构建入口，尚待真机验收。网页支持 iPhone / iPad 响应式布局。新增 Android / iOS App 工程（Capacitor）和微信小程序，均连接 HTTPS 服务端，尚未在真机上验收。服务端可在本机或 Docker 中运行，默认只接受本机连接，可按需开启局域网 HTTP 或 HTTPS 远程访问。
+
+## 0.7.1 成员与动态
+
+打开共享空间后每 5 秒同步，展示最新站内动态与任务评论。创建者可移除成员，成员可退出。确认后原任务取消指派，已有邀请码失效。评论对空间所有成员可见。没有系统推送。
 
 ## 0.7.0 轻量团队协作
 
@@ -80,7 +84,7 @@ V0.7.1 优先完善成员管理、评论与通知。V0.8.0 计划增加可选的
 ### 微信小程序本机配置
 
 1. 复制根目录的 `miniprogram.local.example.json` 为 `miniprogram.local.json`。填写小程序 AppID 和实际 HTTPS 服务地址，地址末尾不加斜杠。AppSecret 仅配置在服务端。
-2. 在项目根目录运行 `npm run mini:prepare`，将生成的 `release/0.7.0/miniprogram/` 导入微信开发者工具。源码变更后重新运行命令。请勿直接编辑生成目录。
+2. 在项目根目录运行 `npm run mini:prepare`，将生成的 `release/0.7.1/miniprogram/` 导入微信开发者工具。源码变更后重新运行命令。请勿直接编辑生成目录。
 3. 按[移动端指南](docs/mobile-and-miniprogram.md)配置 request 合法域名、WechatSI 插件和订阅提醒，再用真机验证登录、连续录入、断网重试和语音授权。
 
 本机配置与生成目录均由 Git 忽略。调试加载速度时，开发者工具控制台中的「待办加载耗时」分别记录身份校验、数据加载与下一次渲染回调的毫秒数，不记录任务内容。
@@ -228,7 +232,7 @@ npm run pack:mac:arm64  # Apple Silicon
 # 同时构建两种架构使用 npm run pack:mac
 ```
 
-输出位于 `release/0.7.0/`，文件名含 `macOS arm64` 或 `macOS x64`，每种架构生成 DMG 和 ZIP。打包脚本拒绝在 Windows/Linux 上执行，不复用 Windows 的 Electron 二进制。图标由已有 SVG 转换为 ICNS。
+输出位于 `release/0.7.1/`，文件名含 `macOS arm64` 或 `macOS x64`，每种架构生成 DMG 和 ZIP。打包脚本拒绝在 Windows/Linux 上执行，不复用 Windows 的 Electron 二进制。图标由已有 SVG 转换为 ICNS。
 
 客户端保留服务器设置、独立登录状态、桌面挂件和关闭询问，并补齐 macOS 应用菜单及 `⌘` 快捷键。它不会启动后端或携带数据库配置；可连接 Mac 本机服务端，或按远程访问指南连接其他服务器。
 
@@ -255,7 +259,7 @@ npm run ios:open        # 仅在 Mac 上执行，同步工程后用 Xcode 构建
 
 目前 Android APK 已能在 Windows 上构建，但尚未在模拟器或真机上运行；iOS 工程尚未在 Mac 上构建；小程序已通过逻辑测试和真实服务端联调，尚未在微信开发者工具中运行。App 图标仍为默认资源，小程序暂不提供甘特图。
 
-## Docker 部署（0.7.0）
+## Docker 部署（0.7.1）
 
 首次部署请先阅读 [Docker 完整部署文档](docs/docker-deployment.md)，确认源码包含匹配的 `package-lock.json`。默认只在宿主机本机发布端口，远程服务器可通过 SSH 隧道连接；需要直接访问时按 [远程访问指南](docs/remote-access.md#5-docker-部署的远程访问) 配置，不要开放数据库端口。
 
@@ -267,7 +271,7 @@ Copy-Item .env.docker.example .env.docker
 docker compose --env-file .env.docker up -d --build --wait
 ```
 
-首次构建生成本地镜像 `shiguang-todo:0.7.0`，启动 MySQL 8.4 和服务端；MySQL 就绪后自动幂等建表。浏览器和桌面客户端连接 `http://127.0.0.1:3001`。若原生服务已占用 3001，将 `APP_PORT` 改为其他空闲端口，并同步修改客户端地址。
+首次构建生成本地镜像 `shiguang-todo:0.7.1`，启动 MySQL 8.4 和服务端；MySQL 就绪后自动幂等建表。浏览器和桌面客户端连接 `http://127.0.0.1:3001`。若原生服务已占用 3001，将 `APP_PORT` 改为其他空闲端口，并同步修改客户端地址。
 
 - `.env.docker` 独立于原生 `.env` / `server-config.json`；数据库密码必须填写，否则 Compose 拒绝启动。密码包含 `$`、`#` 或空格时使用单引号包裹，配置文件不要提交或分享。
 - 数据保存在 `mysql_data` 命名卷，与本机 MySQL 完全独立，不会自动迁移既有待办。普通停止和重建镜像保留数据；不要删除数据库卷，升级前先备份。MySQL 只在空卷初始化账号，后续修改配置文件不会修改库内密码，需同步维护数据库账号。
@@ -291,8 +295,8 @@ docker compose --env-file .env.docker up -d --build --wait
 | --- | --- |
 | `npm run desktop:dev` | 同时启动开发服务、Vite 与 Electron；开发 API 固定使用本机 3001 端口 |
 | `npm start` | 独立运行服务端，默认只监听 `127.0.0.1`，远程访问按 `network` 配置 |
-| `npm run pack:win` | 构建 Windows 客户端 ZIP，输出到 `release/0.7.0/` |
-| `npm run pack:server` | 将已构建页面、后端和运行依赖打包到 `release/0.7.0/server/` |
+| `npm run pack:win` | 构建 Windows 客户端 ZIP，输出到 `release/0.7.1/` |
+| `npm run pack:server` | 将已构建页面、后端和运行依赖打包到 `release/0.7.1/server/` |
 | `npm run pack:mac` | 在 Mac 上构建 Intel 与 Apple Silicon 客户端 DMG / ZIP |
 | `npm run android:debug` | 构建网页并同步到 Android 工程，生成调试 APK；`android:release` 生成未签名的 release 包 |
 | `npm run ios:open` | 在 Mac 上同步 iOS 工程并打开 Xcode |

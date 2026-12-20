@@ -55,7 +55,7 @@ WECHAT_APP_SECRET=32 位 AppSecret
 
 1. 安装[微信开发者工具](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html)。将项目根目录的 `miniprogram.local.example.json` 复制为 `miniprogram.local.json`。
 2. 将 `appid` 改成微信小程序 AppID，`apiBase` 改为服务端 HTTPS 地址，只填写协议、域名和可选端口，不含末尾斜杠。不要填写 AppSecret。
-3. 在项目根目录运行 `npm run mini:prepare`。在微信开发者工具中导入 `release/0.7.0/miniprogram/`，每次修改源码后重新生成。仓库中 `miniprogram/` 保留占位配置，方便多人协作。
+3. 在项目根目录运行 `npm run mini:prepare`。在微信开发者工具中导入 `release/0.7.1/miniprogram/`，每次修改源码后重新生成。仓库中 `miniprogram/` 保留占位配置，方便多人协作。
 4. 在微信公众平台「开发管理 → 开发设置 → 服务器域名」中，将同一地址加入 **request 合法域名**。微信要求该域名使用 HTTPS 并已完成 ICP 备案，使用非 443 端口时也要一并配置。
 5. 在开发者工具中编译预览。调试阶段可在详情中暂时关闭域名校验，正式上传前必须重新开启。
 
