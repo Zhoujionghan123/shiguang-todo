@@ -2,7 +2,15 @@
 
 一款围绕「要事第一」设计的多端待办工具。支持个人账号、任务分组、优先级、重要性、截止日期、四象限、日历与甘特图，以及可置顶的桌面挂件、快捷录入和系统托盘。
 
-当前版本：**0.7.1**。Windows 客户端可用，macOS 已提供 Intel / Apple Silicon 构建入口，尚待真机验收。网页支持 iPhone / iPad 响应式布局。新增 Android / iOS App 工程（Capacitor）和微信小程序，均连接 HTTPS 服务端，尚未在真机上验收。服务端可在本机或 Docker 中运行，默认只接受本机连接，可按需开启局域网 HTTP 或 HTTPS 远程访问。
+当前版本：**0.8.0**。Windows 客户端可用，macOS 已提供 Intel / Apple Silicon 构建入口，尚待真机验收。网页支持 iPhone / iPad 响应式布局。新增 Android / iOS App 工程（Capacitor）和微信小程序，均连接 HTTPS 服务端，尚未在真机上验收。服务端可在本机或 Docker 中运行，默认只接受本机连接，可按需开启局域网 HTTP 或 HTTPS 远程访问。
+
+## 0.8.0 拾光 AI 助手
+
+- 在网页、桌面主窗口和微信小程序待办页打开「AI 助手」。语音识别后可返回快捷输入，打开助手整理转写文字。只在点击「发送并生成」后将预览文字、日期和功能指令发给所选服务商。普通待办不依赖 AI。
+- 「智能录入」和「任务拆解」生成最多 12 条个人待办，可改标题、日期、移除后整批确认。日期可空，具体时刻保留在标题，不会自动开启提醒。「今日计划」和「工作总结」按需带入最多 25 条未完成或已完成的个人记录，预览可编辑，结果可复制，不会自动改期。团队数据不会自动带入。
+- 管理员先备份数据库，更新服务端让它自动建表。生成独立的 32 字节随机主密钥（例如运行 `openssl rand -hex 32`），通过进程环境变量 `AI_MASTER_KEY` 注入，使用 Compose 时可写在本机未提交的 `.env.docker`，重新创建应用容器。主密钥需安全备份，多实例必须一致，丢失后每位用户需要重新配置。未配置或格式错误时助手关闭。
+- 只在可信服务器、HTTPS 或本机环境使用。填写兼容 Chat Completions 的 HTTPS Base URL（例如 `https://api.openai.com/v1`）、模型名和个人 API Key，点击「测试连接并保存」。测试发送短句，服务商可能计费。服务端使用 Bearer 鉴权和非流式调用，仅支持公网 IPv4 域名、默认 HTTPS 端口，不跟随重定向。暂不支持本机 Ollama、私网地址或仅支持 Responses 的模型。
+- 每账号保存一份配置。密钥使用 AES-256-GCM 加密，调用时由服务端解密，配置读取接口不回传密钥。换模型需重新输入密钥，失败保留原配置。可在「模型设置」中删除。确认前请核对模型输出。
 
 ## 0.7.1 成员与动态
 
@@ -10,15 +18,11 @@
 
 ## 0.7.0 轻量团队协作
 
-1. 网页和桌面主窗口在待办列表上方打开「共享空间」，微信小程序从「设置」进入。输入空间名称并创建，或粘贴邀请码加入。
+1. 网页和桌面主窗口在待办列表上方打开「共享空间」，微信小程序从「我的」进入。输入空间名称并创建，或粘贴邀请码加入。
 2. 创建者生成一次性邀请码，24 小时后过期，生成新码立即替换旧码。请通过可信渠道单独发送。所有成员可以查看该空间的全部任务和成员昵称、编号，个人任务不会自动共享。
 3. 成员可添加任务并指定同空间负责人，创建者可重新指派。负责人和创建者可完成或恢复任务，未指派任务全员可操作。「只看指派给我」按当前空间筛选。
 4. 重新打开或点击「刷新共享空间」获取其他成员的更新。首版暂不提供移除成员、退出、删除空间或实时推送，建议先用小范围测试空间试用。
 5. 部署前备份数据库，先升级服务端，启动时自动创建 teams、team_members 和 team_items 三张表，再更新客户端和小程序。个人清单继续使用原数据表。
-
-### 后续计划
-
-V0.7.1 优先完善成员管理、评论与通知。V0.8.0 计划增加可选的 OpenAI 兼容接口，由用户配置 Base URL、模型和个人 API Key，拾光服务端调用。默认关闭，个人密钥与团队隔离，发送前展示数据范围，任务写入前需确认。当前版本不收集模型密钥。
 
 ## 0.6.0 重复待办与今日计划
 
@@ -84,7 +88,7 @@ V0.7.1 优先完善成员管理、评论与通知。V0.8.0 计划增加可选的
 ### 微信小程序本机配置
 
 1. 复制根目录的 `miniprogram.local.example.json` 为 `miniprogram.local.json`。填写小程序 AppID 和实际 HTTPS 服务地址，地址末尾不加斜杠。AppSecret 仅配置在服务端。
-2. 在项目根目录运行 `npm run mini:prepare`，将生成的 `release/0.7.1/miniprogram/` 导入微信开发者工具。源码变更后重新运行命令。请勿直接编辑生成目录。
+2. 在项目根目录运行 `npm run mini:prepare`，将生成的 `release/0.8.0/miniprogram/` 导入微信开发者工具。源码变更后重新运行命令。请勿直接编辑生成目录。
 3. 按[移动端指南](docs/mobile-and-miniprogram.md)配置 request 合法域名、WechatSI 插件和订阅提醒，再用真机验证登录、连续录入、断网重试和语音授权。
 
 本机配置与生成目录均由 Git 忽略。调试加载速度时，开发者工具控制台中的「待办加载耗时」分别记录身份校验、数据加载与下一次渲染回调的毫秒数，不记录任务内容。
@@ -232,7 +236,7 @@ npm run pack:mac:arm64  # Apple Silicon
 # 同时构建两种架构使用 npm run pack:mac
 ```
 
-输出位于 `release/0.7.1/`，文件名含 `macOS arm64` 或 `macOS x64`，每种架构生成 DMG 和 ZIP。打包脚本拒绝在 Windows/Linux 上执行，不复用 Windows 的 Electron 二进制。图标由已有 SVG 转换为 ICNS。
+输出位于 `release/0.8.0/`，文件名含 `macOS arm64` 或 `macOS x64`，每种架构生成 DMG 和 ZIP。打包脚本拒绝在 Windows/Linux 上执行，不复用 Windows 的 Electron 二进制。图标由已有 SVG 转换为 ICNS。
 
 客户端保留服务器设置、独立登录状态、桌面挂件和关闭询问，并补齐 macOS 应用菜单及 `⌘` 快捷键。它不会启动后端或携带数据库配置；可连接 Mac 本机服务端，或按远程访问指南连接其他服务器。
 
@@ -259,7 +263,7 @@ npm run ios:open        # 仅在 Mac 上执行，同步工程后用 Xcode 构建
 
 目前 Android APK 已能在 Windows 上构建，但尚未在模拟器或真机上运行；iOS 工程尚未在 Mac 上构建；小程序已通过逻辑测试和真实服务端联调，尚未在微信开发者工具中运行。App 图标仍为默认资源，小程序暂不提供甘特图。
 
-## Docker 部署（0.7.1）
+## Docker 部署（0.8.0）
 
 首次部署请先阅读 [Docker 完整部署文档](docs/docker-deployment.md)，确认源码包含匹配的 `package-lock.json`。默认只在宿主机本机发布端口，远程服务器可通过 SSH 隧道连接；需要直接访问时按 [远程访问指南](docs/remote-access.md#5-docker-部署的远程访问) 配置，不要开放数据库端口。
 
@@ -271,7 +275,7 @@ Copy-Item .env.docker.example .env.docker
 docker compose --env-file .env.docker up -d --build --wait
 ```
 
-首次构建生成本地镜像 `shiguang-todo:0.7.1`，启动 MySQL 8.4 和服务端；MySQL 就绪后自动幂等建表。浏览器和桌面客户端连接 `http://127.0.0.1:3001`。若原生服务已占用 3001，将 `APP_PORT` 改为其他空闲端口，并同步修改客户端地址。
+首次构建生成本地镜像 `shiguang-todo:0.8.0`，启动 MySQL 8.4 和服务端；MySQL 就绪后自动幂等建表。浏览器和桌面客户端连接 `http://127.0.0.1:3001`。若原生服务已占用 3001，将 `APP_PORT` 改为其他空闲端口，并同步修改客户端地址。
 
 - `.env.docker` 独立于原生 `.env` / `server-config.json`；数据库密码必须填写，否则 Compose 拒绝启动。密码包含 `$`、`#` 或空格时使用单引号包裹，配置文件不要提交或分享。
 - 数据保存在 `mysql_data` 命名卷，与本机 MySQL 完全独立，不会自动迁移既有待办。普通停止和重建镜像保留数据；不要删除数据库卷，升级前先备份。MySQL 只在空卷初始化账号，后续修改配置文件不会修改库内密码，需同步维护数据库账号。
@@ -295,8 +299,8 @@ docker compose --env-file .env.docker up -d --build --wait
 | --- | --- |
 | `npm run desktop:dev` | 同时启动开发服务、Vite 与 Electron；开发 API 固定使用本机 3001 端口 |
 | `npm start` | 独立运行服务端，默认只监听 `127.0.0.1`，远程访问按 `network` 配置 |
-| `npm run pack:win` | 构建 Windows 客户端 ZIP，输出到 `release/0.7.1/` |
-| `npm run pack:server` | 将已构建页面、后端和运行依赖打包到 `release/0.7.1/server/` |
+| `npm run pack:win` | 构建 Windows 客户端 ZIP，输出到 `release/0.8.0/` |
+| `npm run pack:server` | 将已构建页面、后端和运行依赖打包到 `release/0.8.0/server/` |
 | `npm run pack:mac` | 在 Mac 上构建 Intel 与 Apple Silicon 客户端 DMG / ZIP |
 | `npm run android:debug` | 构建网页并同步到 Android 工程，生成调试 APK；`android:release` 生成未签名的 release 包 |
 | `npm run ios:open` | 在 Mac 上同步 iOS 工程并打开 Xcode |

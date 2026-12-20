@@ -420,8 +420,106 @@ test('共享空间创建、指派与筛选', async ({page}) => {
     await panel.getByLabel('只看指派给我').check();
     await panel.getByLabel('发布检查').click();
     await expect(panel.locator('s')).toHaveText('发布检查');
+    await panel.getByText('评论 · 0').click();
+    const draft=panel.getByPlaceholder('写评论');
+    await draft.fill('请复核');
+    await page.waitForResponse(r=>r.url().endsWith('/api/teams') && r.request().method()==='GET',{timeout:9000});
+    await expect(draft).toHaveValue('请复核');
+    await panel.getByText('发送',{exact:true}).click();
+    await expect(panel.getByRole('status')).toContainText('请复核');
+    await expect(draft).toHaveValue('');
   } finally {
     await pool.execute('DELETE FROM users WHERE email=?',[email]);
     await pool.end();
   }
 });
+
+test('助手 · 窄屏预览、保留草稿、防连点、修改移除后确认', async ({page})=>{
+  const email='assist-'+Date.now()+'@shiguang.local'
+  const pool=await createDatabasePool()
+  const profile={available:true,base:'https://example.com/v1',model:'demo'}
+  let sends=0, saves=0
+  await page.route('**/api/ai',async route=>{
+    if(route.request().method()==='GET')return route.fulfill({json:profile})
+    sends++
+    if(sends===1)return route.fulfill({status:502,json:{message:'测试失败'}})
+    return route.fulfill({json:{batch:'test-batch-123456',items:[{title:'周报',dueDate:null},{title:'多余',dueDate:null}]}})
+  })
+  await page.route('**/api/ai/confirm',async route=>{saves++;await route.continue()})
+  try{
+    await page.goto('/')
+    await page.getByRole('button',{name:'注册账户',exact:true}).click()
+    await page.locator('input[name=name]').fill('助手测试')
+    await page.locator('input[name=email]').fill(email)
+    await page.locator('input[name=password]').fill('UiValidation2026!')
+    await page.getByRole('button',{name:'创建我的空间'}).click()
+    await page.setViewportSize({width:375,height:740})
+    await page.getByLabel('快捷添加待办').fill('写一份周报')
+    await page.locator('.ai-open').click()
+    const box=page.locator('.ai')
+    await expect(box.locator('textarea')).toHaveValue('写一份周报')
+    expect(sends).toBe(0)
+    await box.getByText('发送并生成').click()
+    await expect(box.getByRole('alert')).toContainText('测试失败')
+    await box.getByText('任务拆解').click()
+    await box.getByText('智能录入').click()
+    await expect(box.locator('textarea')).toHaveValue('写一份周报')
+    await box.getByText('发送并生成').click()
+    await box.getByLabel('待办标题1').fill('提交周报')
+    await box.getByText('移除').last().click()
+    expect(await box.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+    await box.getByText('确认添加 1 条').evaluate(el=>{el.click();el.click()})
+    await expect(page.locator('.task-title')).toHaveText('提交周报')
+    expect(saves).toBe(1)
+  }finally{await pool.execute('DELETE FROM users WHERE email=?',[email]);await pool.end()}
+})
+
+test('模型设置 · 失败保留输入、配置成功清空密钥、手动带入和删除取消', async({page})=>{
+  const email='model-'+Date.now()+'@shiguang.local'
+  const pool=await createDatabasePool()
+  let connected=false, sends=0
+  await page.route('**/api/ai',async route=>{
+    const req=route.request()
+    if(req.method()==='GET')return route.fulfill({json:{available:true}})
+    const b=req.postDataJSON()
+    if(b.mode==='connect'){
+      if(!connected){connected=true;return route.fulfill({status:502,json:{message:'连接失败'}})}
+      return route.fulfill({json:{base:b.base,model:b.model}})
+    }
+    sends++
+    return route.fulfill({json:{answer:'建议先完成第一件事'}})
+  })
+  try{
+    await page.goto('/')
+    await page.getByRole('button',{name:'注册账户',exact:true}).click()
+    await page.locator('input[name=name]').fill('连接测试')
+    await page.locator('input[name=email]').fill(email)
+    await page.locator('input[name=password]').fill('UiValidation2026!')
+    await page.getByRole('button',{name:'创建我的空间'}).click()
+    await page.getByLabel('快捷添加待办').fill('测试事项')
+    await page.getByLabel('快捷添加待办').press('Enter')
+    await expect(page.locator('.task-title')).toHaveText('测试事项')
+    await page.locator('.ai-open').click()
+    const panel=page.locator('.ai')
+    await expect(panel.getByText('测试连接并保存')).toBeDisabled()
+    await panel.getByLabel('模型名称').fill('demo')
+    await panel.getByLabel('API Key').fill('fake-demo-key')
+    await panel.getByText('测试连接并保存').click()
+    await expect(panel.getByRole('alert')).toHaveText('连接失败')
+    await expect(panel.getByLabel('API Key')).toHaveValue('fake-demo-key')
+    await panel.getByText('测试连接并保存').click()
+    await panel.getByText('模型设置').click()
+    await expect(panel.getByLabel('API Key')).toHaveValue('')
+    page.once('dialog',dialog=>dialog.dismiss())
+    await panel.getByText('删除配置').click()
+    await panel.getByText('返回').click()
+    await panel.getByText('今日计划').click()
+    await expect(panel.locator('textarea')).toHaveValue('')
+    await panel.getByText(/带入未完成/).click()
+    await expect(panel.locator('textarea')).toHaveValue(/测试事项/)
+    expect(sends).toBe(0)
+    await panel.getByText('发送并生成').click()
+    await expect(panel.locator('article')).toContainText('建议先完成')
+    expect(sends).toBe(1)
+  }finally{await pool.execute('DELETE FROM users WHERE email=?',[email]);await pool.end()}
+})

@@ -1,0 +1,6 @@
+.card{padding:28rpx;font-size:27rpx;line-height:1.7;overflow-wrap:anywhere}
+input,textarea{width:100%;box-sizing:border-box;padding:16rpx;background:#f3f5fb;border-radius:16rpx;margin:16rpx 0}
+input{height:84rpx}
+button{margin:12rpx 6rpx}
+.active{background:#5344ae;color:white}
+.error{color:#b32f39}

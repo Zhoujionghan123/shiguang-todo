@@ -93,7 +93,7 @@ function request(path, { method = 'GET', data, requestId } = {}) {
       if (method !== 'POST') { header['X-HTTP-Method-Override'] = method; actual = 'POST' }
     }
     wx.request({
-      url, method: actual, header, timeout: 15000, dataType: 'json',
+      url, method: actual, header, timeout: path === '/ai' ? 35000 : 15000, dataType: 'json',
       data: method === 'GET' ? data : (data || {}),
       success(res) {
         try { assertCurrent(snapshot) } catch (error) { reject(error); return }

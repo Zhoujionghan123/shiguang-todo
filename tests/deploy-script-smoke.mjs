@@ -44,7 +44,7 @@ function command(args, extraEnvironment = {}) {
 }
 const mock = 'function Read-Host { param($Prompt, [switch]$AsSecureString); if ($AsSecureString) { if ($env:SHIGUANG_TEST_PASSWORD) { return ConvertTo-SecureString $env:SHIGUANG_TEST_PASSWORD -AsPlainText -Force }; return New-Object Security.SecureString }; if ($env:SHIGUANG_TEST_BAD_DATABASE -and $Prompt.StartsWith("数据库名")) { return "mysql" }; return "" }; & $env:SHIGUANG_TEST_SCRIPT -ConfigureOnly';
 try {
-  await fs.cp(path.join(root, 'release', '0.7.1', 'server'), temporary, {
+  await fs.cp(path.join(root, 'release', '0.8.0', 'server'), temporary, {
     recursive: true, filter: file => !path.basename(file).startsWith('.env') && path.basename(file) !== 'server-config.json',
   });
   await fs.copyFile(path.join(root, 'scripts', 'deploy-server.ps1'), script);

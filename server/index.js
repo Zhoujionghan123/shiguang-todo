@@ -1,3 +1,4 @@
+import { assistant } from './ai.js';
 import { teams } from "./teams.js";
 import { upcoming, moveDates } from './recurrence.js';
 import express from 'express';
@@ -95,7 +96,7 @@ async function bindWechat(connection, userId, openid) {
   }
 }
 
-function createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier) {
+function createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier, ai) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', network.trustProxy);
@@ -235,6 +236,8 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier
   });
 
   app.use(['/api/groups', '/api/tasks', '/api/sync'], requireAuth);
+  app.use('/api/ai', requireAuth, ipRateLimit({ maximum: 60, windowMs: 60000 }));
+  assistant(app, pool, bumpRevision, ai);
   app.use('/api/teams', requireAuth, ipRateLimit({ maximum: 120, windowMs: 60000 })); teams(app, pool);
 
   async function listGroups(userId) {
@@ -535,13 +538,13 @@ function readTLS(tls) {
   }
 }
 
-async function listenServer(port, network, wechatLogin, wechatNotifier) {
+async function listenServer(port, network, wechatLogin, wechatNotifier, ai) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('端口须为 0 至 65535 的整数');
   const credentials = readTLS(network.tls);
   const pool = await createDatabasePool();
   try {
     const dummyPasswordHash = await hashPassword(randomBytes(32).toString('hex'));
-    const app = createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier);
+    const app = createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier, ai);
     const server = await new Promise((resolveServer, reject) => {
       const listener = credentials ? createHttpsServer(credentials, app) : app;
       const created = listener.listen(port, network.host);
@@ -588,8 +591,8 @@ function notifierOption(wechatNotifier) {
   return wechatNotifier === undefined ? createWechatNotifier(serverConfig.wechat) : wechatNotifier;
 }
 
-export async function startServer({ port = serverConfig.port, wechatLogin, wechatNotifier, ...overrides } = {}) {
-  return listenServer(port, networkOptions(overrides), wechatOption(wechatLogin), notifierOption(wechatNotifier));
+export async function startServer({ port = serverConfig.port, wechatLogin, wechatNotifier, ai, ...overrides } = {}) {
+  return listenServer(port, networkOptions(overrides), wechatOption(wechatLogin), notifierOption(wechatNotifier), ai);
 }
 
 // Inside a container the published port mapping decides exposure, so always bind every interface.

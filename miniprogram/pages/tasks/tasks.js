@@ -211,6 +211,14 @@ Page({
     return true
   },
 
+  assistant() {
+    if(this.readOnly()) return
+    const snapshot=api.context()
+    const initial=this.data.quick
+    wx.navigateTo({url:"/pages/assistant/assistant",events:{used:()=>{
+      if(api.isCurrent(snapshot) && this.data.quick===initial) this.setData({quick:'',hint:''})
+    }},success:r=>{if(api.isCurrent(snapshot)) r.eventChannel.emit("draft",initial)}})
+  },
   voice() {
     if (this.readOnly()) return
     const snapshot = api.context()

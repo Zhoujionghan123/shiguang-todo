@@ -29,3 +29,9 @@
 .team-open{padding:6px 12px;border-radius:10px;font-size:13px;margin-bottom:8px}
 .teams [role=alert]{color:#b33}
 .teams summary{cursor:pointer;color:#355b99}.teams p,.teams small{overflow-wrap:anywhere}.teams button:disabled{opacity:.55}
+.ai label>input,.ai textarea,.ai article{display:block;width:100%;border:1px solid #dbe4f6;padding:10px;border-radius:10px;margin-top:6px;font:inherit}
+.ai article{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;user-select:text}
+.ai button[aria-pressed=true]{background:#5447bc;color:white}
+.ai div input{max-width:100%;min-width:110px!important}
+.ai small{line-height:1.6}
+.ai-open{background:#f2eeff;color:#5947a3;margin-left:8px}

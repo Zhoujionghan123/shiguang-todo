@@ -1,0 +1,35 @@
+<view class="container">
+  <view class="card">
+    <button wx:if="{{!profile}}" disabled="{{busy}}" data-action="load" bindtap="act">读取设置</button>
+    <view wx:elif="{{!profile.available}}">管理员需先配置 AI_MASTER_KEY 并重启服务器，普通待办可继续使用。</view>
+    <block wx:elif="{{setup}}">
+      <view>Base URL</view><input disabled="{{busy}}" maxlength="512" value="{{base}}" data-field="base" bindinput="edit"/>
+      <input disabled="{{busy}}" maxlength="120" placeholder="模型名称" value="{{model}}" data-field="model" bindinput="edit"/>
+      <input disabled="{{busy}}" password maxlength="2048" placeholder="API Key" value="{{key}}" data-field="key" bindinput="edit"/>
+      <view>请仅使用信任的公网 HTTPS 服务。密钥随测试请求发送，成功后加密保存。服务商可能计费。</view>
+      <button class="btn btn-primary" disabled="{{busy || !key || !base || !model}}" data-action="connect" bindtap="act">测试连接并保存</button>
+      <block wx:if="{{profile.model}}"><button disabled="{{busy}}" bindtap="settings">返回</button><button disabled="{{busy}}" data-action="delete" bindtap="act">删除配置</button></block>
+    </block>
+    <block wx:else>
+      <view>{{profile.model}} · {{profile.base}}</view><button size="mini" disabled="{{busy}}" bindtap="settings">模型设置</button>
+      <view><button wx:for="{{labels}}" wx:key="*this" size="mini" disabled="{{busy}}" class="{{mode===index?'active':''}}" data-mode="{{index}}" bindtap="mode">{{item}}</button></view>
+      <button wx:if="{{mode>=2 && !input}}" disabled="{{busy}}" bindtap="fill">带入{{mode===3?'已完成':'未完成'}}个人任务（最多 25 条）</button>
+      <view>发送预览 · 仅下方文字和今天日期</view>
+      <textarea disabled="{{busy || items.length}}" maxlength="6000" value="{{input}}" data-field="input" bindinput="edit" placeholder="输入内容或从首页带入语音转写"/>
+      <button wx:if="{{!items.length}}" class="btn btn-primary" disabled="{{busy || !input}}" data-action="generate" bindtap="act">发送并生成</button>
+      <block wx:if="{{answer}}"><text selectable>{{answer}}</text><button bindtap="copy">复制结果</button></block>
+      <view wx:for="{{items}}" wx:for-index="index">
+        <input disabled="{{busy}}" maxlength="200" value="{{item.title}}" data-index="{{index}}" data-field="title" bindinput="edit"/>
+        <picker disabled="{{busy}}" mode="date" data-index="{{index}}" data-field="dueDate" value="{{item.dueDate}}" bindchange="edit">{{item.dueDate || '选择截止日'}} ›</picker>
+        <button wx:if="{{item.dueDate}}" size="mini" disabled="{{busy}}" data-index="{{index}}" bindtap="clearDate">清除日期</button>
+        <button size="mini" disabled="{{busy}}" data-index="{{index}}" bindtap="remove">移除</button>
+      </view>
+      <block wx:if="{{items.length}}">
+        <button size="mini" disabled="{{busy}}" bindtap="back">返回修改</button>
+        <view>请核对日期，标题中的时间不会自动设置提醒。</view>
+        <button class="btn btn-primary" disabled="{{busy}}" data-action="save" bindtap="act">确认添加 {{items.length}} 条</button>
+      </block>
+    </block>
+    <view wx:if="{{busy}}">正在处理…</view><view class="error">{{error}}</view>
+  </view>
+</view>

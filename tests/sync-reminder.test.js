@@ -278,3 +278,98 @@ test('共享空间隔离、一次性邀请、成员指派和完成权限', async
     assert.deepEqual((await list(b)).spaces,[]);
   });
 });
+
+test('AI 连接、加密隔离、换模型失败、异常回复、批量确认与删除',async()=>{
+  let answer='OK'
+  const requests=[]
+  const send=async(p,m)=>{
+    requests.push({key:p.key,m})
+    if(p.key==='wrong') throw Object.assign(new Error('secret'),{statusCode:401})
+    return answer
+  }
+  await withServer({ai:{send,master:'a'.repeat(64)}},async({account,call,service})=>{
+    const token=await account(), other=await account()
+    const base='https://example.com/v1', model='sample'
+    const setup={mode:'connect',base,model,key:'private-test-key'}
+    const post=(body,status=200,t=token,path='/api/ai')=>call('POST',path,{token:t,body,status})
+    await post({...setup,base:'http://localhost:3001'},400)
+    assert.equal(requests.length,0)
+    await post(setup)
+    await post({...setup,key:'wrong'},502)
+    const profile=await call('GET','/api/ai',{token})
+    assert.deepEqual(profile,{available:true,base,model})
+    const [rows]=await service.pool.execute('SELECT secret FROM ai_profiles')
+    assert.ok(rows.length && rows.every(r=>!r.secret.includes(setup.key)))
+    const body={base,model,input:'明天交稿',mode:'capture',today:'2026-11-02'}
+    await post(body,400,other)
+    await post({...body,base:'https://other.example'},409)
+    answer='not-json'
+    await post(body,502)
+    answer='[{"title":"bad","dueDate":"2026-02-31"}]'
+    await post(body,502)
+    answer='[{"title":"交稿","dueDate":"2026-11-03"},{"title":"校对"}]'
+    const draft=await post(body)
+    assert.equal(requests.at(-1).key,setup.key)
+    assert.equal(requests.at(-1).m[1].content,body.input)
+    const list=async()=> (await call('GET','/api/tasks',{token})).tasks
+    assert.equal((await list()).length,0)
+    const save=(b,status)=>post(b,status,token,'/api/ai/confirm')
+    await save({...draft,items:[draft.items[0],{title:''}]},400)
+    assert.equal((await list()).length,0)
+    await Promise.all([save(draft),save(draft)])
+    await save({...draft,items:[draft.items[0]]},409)
+    assert.equal((await list()).length,2)
+    answer='总结文本'
+    for(const mode of ['plan','summary'])assert.equal((await post({...body,mode})).answer,answer)
+    await call('DELETE','/api/ai',{token})
+    await post(body,400)
+  })
+})
+test('AI 服务地址限制与路径归一化',async()=>{
+  const {publicIPv4,endpoint}=await import('../server/ai.js')
+  for(const address of ['10.1.2.3','127.0.0.1','172.16.3.1','192.168.1.1','169.254.169.254','100.64.0.1','::1','0.0.0.0'])assert.equal(publicIPv4(address),false)
+  assert.equal(publicIPv4('8.8.8.8'),true)
+  for(const url of ['https://127.0.0.1','https://me:pw@example.com','http://example.com','https://example.com/?key=foo'])assert.throws(()=>endpoint(url))
+  assert.equal(endpoint('https://example.com/v1/chat/completions/'),'https://example.com/v1')
+})
+
+test('兼容接口协议 · 固定解析地址、鉴权头、消息体、重定向和私网拒绝',async t=>{
+  const {default:dns}=await import('node:dns/promises')
+  const {default:https}=await import('node:https')
+  const {syncBuiltinESMExports}=await import('node:module')
+  const {PassThrough}=await import('node:stream')
+  const requests=[]
+  let address='8.8.8.8',statusCode=200
+  const resolve=t.mock.method(dns,'lookup',async()=>({address,family:4}))
+  syncBuiltinESMExports()
+  t.mock.method(https,'request',(url,options,callback)=>{
+    const req=new PassThrough()
+    req.end=raw=>{
+      requests.push({url:url.href,options,body:JSON.parse(raw)})
+      const response=new PassThrough()
+      response.statusCode=statusCode
+      response.headers={location:'https://other.example'}
+      callback(response)
+      response.end(JSON.stringify({choices:[{message:{content:'OK'}}]}))
+    }
+    return req
+  })
+  try{
+    await withServer({ai:{master:'b'.repeat(64)}},async({account,call})=>{
+      const token=await account()
+      const connect=status=>call('POST','/api/ai',{token,status,body:{mode:'connect',base:'https://model.example/v1/',model:'demo',key:'test-only'}})
+      await connect(200)
+      const {url,options,body}=requests[0]
+      assert.equal(url,'https://model.example/v1/chat/completions')
+      assert.equal(options.headers.Authorization,'Bearer test-only')
+      assert.equal(options.method,'POST')
+      options.lookup('model.example',{},(err,ip)=>assert.equal(ip,'8.8.8.8'))
+      assert.deepEqual(body,{model:'demo',stream:false,messages:[{role:'user',content:'Reply OK'}]})
+      statusCode=302
+      await connect(502)
+      address='192.168.1.10'
+      await connect(502)
+      assert.equal(requests.length,2)
+    })
+  }finally{resolve.mock.restore();syncBuiltinESMExports()}
+})

@@ -49,6 +49,7 @@
     <view class="more" bindtap="create">详细</view>
   </view>
 
+  <button size="mini" bindtap="assistant">✦ AI 助手 · 整理输入</button>
   <view wx:if="{{hint}}" class="plan-hint">{{hint}}</view>
   <view wx:if="{{reminderId}}" class="snapshot">已保存时间 · 微信通知待授权<text data-id="{{reminderId}}" bindtap="open">去详情开启 ›</text></view>
   </block>

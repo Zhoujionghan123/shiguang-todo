@@ -4,6 +4,7 @@
     "pages/login/login",
     "pages/edit/edit",
     "pages/groups/groups",
+    "pages/assistant/assistant",
     "pages/teams/teams",
     "pages/settings/settings",
     "pages/agreement/agreement"

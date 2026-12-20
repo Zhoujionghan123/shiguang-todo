@@ -937,3 +937,48 @@ test('小程序页面预览、今日分区、改期、完成和撤销即时更�
     assert.equal(page.data.planTotal, 0);
   } finally { api.setToken(''); page.onUnload(); config.API_BASE = original; }
 });
+
+test('微信助手仅发送用户预览，模式切换保留草稿，失败重试、移除、清日期和连点', async()=>{
+  const old=config.API_BASE
+  config.API_BASE='https://assistant.test'
+  const profile={base:'https://example.com/v1',model:'mock',available:true}
+  const events=[]
+  let saves=0, sends=0
+  const state=uiWx(o=>{
+    if(o.method==='GET')return o.success({statusCode:200,data:profile})
+    if(o.url.endsWith('/confirm')){
+      saves++
+      return o.success({statusCode:200,data:{count:1}})
+    }
+    sends++
+    if(sends===1)return o.success({statusCode:502,data:{message:'请重试'}})
+    o.success({statusCode:200,data:{batch:'0123456789abc',items:[{title:'整理资料',dueDate:'2030-01-01'},{title:'删除'}]}})
+  })
+  const app=loadApp()
+  api.setToken('assistant-test')
+  const p=pageInstance(loadPage('pages/assistant/assistant',app))
+  p.getOpenerEventChannel=()=>({on:(k,fn)=>fn('语音转写'),emit:k=>events.push(k)})
+  const event=(mode,index)=>({currentTarget:{dataset:{mode,index}}})
+  try{
+    p.onLoad();await until(()=>!!p.data.profile,'加载设置')
+    assert.equal(sends,0)
+    p.mode(event(1));p.mode(event(0))
+    assert.equal(p.data.input,'语音转写')
+    await p.run('generate')
+    assert.ok(p.data.error)
+    assert.equal(p.data.input,'语音转写')
+    await p.run('generate')
+    assert.equal(state.calls.at(-1).data.input,'语音转写')
+    assert.equal(saves,0)
+    p.remove(event(0,1))
+    assert.equal(p.data.items.length,1)
+    p.clearDate(event(0,0))
+    assert.equal(p.data['items[0].dueDate'],null)
+    await Promise.all([p.run('save'),p.run('save')])
+    assert.equal(saves,1)
+    assert.deepEqual(events,['used'])
+    api.setToken('different')
+    await p.run('generate')
+    assert.equal(sends,2)
+  }finally{p.onUnload();api.setToken('');config.API_BASE=old}
+})
