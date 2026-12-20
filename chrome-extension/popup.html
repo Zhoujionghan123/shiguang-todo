@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>拾光待办</title>
+<link rel="stylesheet" href="popup.css">
+<header><div><img src="icon.png" alt="">拾光待办</div><span id="date"></span></header>
+<main>
+  <form id="login" hidden>
+    <h1>连接你的拾光</h1>
+    <p>填写自己的拾光服务地址，使用已有账号登录。仅在本机调试时允许 HTTP。</p>
+    <label>服务地址<input type="url" id="server" placeholder="https://你的域名" required></label>
+    <label>邮箱<input type="email" id="email" autocomplete="username" required></label>
+    <label>密码<input id="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary">授权连接并登录</button>
+  </form>
+  <section id="workspace" hidden>
+    <div class="summary"><div><h1>今日清单</h1><span id="counts">正在同步…</span></div><button id="refresh">刷新</button></div>
+    <form id="capture">
+      <input aria-label="待办标题" id="title" maxlength="200" placeholder="记下待办，按 Enter 添加" required>
+      <div id="link" hidden><span id="url"></span><button id="remove" type="button" aria-label="移除链接">×</button></div>
+      <div class="tools">
+        <button type="button" id="clip">＋ 当前网页</button>
+        <select id="due" aria-label="截止日期"><option value="0">今天</option><option value="1">明天</option><option value="">无日期</option></select>
+        <button class="primary">添加</button>
+      </div>
+    </form>
+    <div id="list"></div>
+    <footer><button id="open">打开拾光 ↗</button><button id="logout">退出登录</button></footer>
+  </section>
+  <p role="status" id="status"></p>
+</main>
+<script src="popup.js"></script>
+</html>

@@ -1,0 +1,31 @@
+* { box-sizing:border-box }
+body { width:356px; margin:0; background:#f4f7f3; color:#183d35; font:14px/1.55 system-ui,sans-serif }
+header,header div,.summary,.tools,footer,#link:not([hidden]) { display:flex; gap:8px; align-items:center; justify-content:space-between }
+header { padding:14px 18px; font-weight:650 }
+header img { width:23px }
+#date, p, footer button, small { color:#5b7268; font-size:12px; font-weight:400 }
+main { padding:0 14px 12px }
+form, .summary { background:white; border:1px solid #dfe7df; border-radius:16px; padding:15px }
+.summary { color:white; border:none; background:radial-gradient(circle at 72% 114%,#4c8b72 0 23%,transparent 24%),linear-gradient(120deg,#163e36,#28715c); margin-bottom:10px }
+.summary button { color:white; background:#ffffff26 }
+h1 { font-size:19px; margin:0 0 3px }
+#counts { color:#e0f0e9; font-size:13px }
+input,button,select { font:inherit; border:0; border-radius:9px; padding:8px 11px; color:inherit; background:#edf4ef }
+input { width:100%; margin:6px 0 12px; border:1px solid #dce6df; background:#f9fbf9 }
+button,select { cursor:pointer; font-size:13px }
+button:hover { filter:brightness(.94) }
+button:disabled { opacity:.55; cursor:wait }
+.primary { background:#206651; color:white; font-weight:600; padding-inline:20px }
+#login .primary { width:100% }
+#capture { padding:10px }
+#title { margin:0 0 9px; background:white; border-color:transparent }
+#url { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; direction:ltr; font-size:12px }
+#link:not([hidden]) { padding:0 4px 9px }
+#list { max-height:240px; overflow:auto; margin:10px 0 4px }
+.task { width:100%; display:grid; grid-template-columns:18px 1fr auto; align-items:center; gap:8px; text-align:left; background:white; padding:12px; margin-bottom:5px; overflow-wrap:anywhere }
+.task:before { content:''; border:1.5px solid #70a28b; width:14px; height:14px; border-radius:50% }
+.task:hover:before { background:#60a085; box-shadow:inset 0 0 0 3px white }
+.late { color:#b34b32 }
+footer button { background:none }
+#status { color:#9e462e; margin:5px; overflow-wrap:anywhere }
+#status:empty { display:none }

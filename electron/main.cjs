@@ -20,6 +20,7 @@ const reminders = require('./reminder-scheduler.cjs').createScheduler(({ body })
 const lock = app.requestSingleInstanceLock()
 let mainWindow
 let widgetWindow
+let calendarWindow
 let tray
 let closePrompt
 let connectionWindow
@@ -31,10 +32,29 @@ let preferencesPath
 let saveTimer
 let quitting = false
 let switchVersion = 0
-let requestedMode = process.argv.includes('--widget') ? 'widget' : undefined
+let requestedMode = process.argv.includes('--calendar') ? 'calendar' : process.argv.includes('--widget') ? 'widget' : undefined
 const widgetViews = new Set(['all', 'today', 'quadrants', 'calendar', 'gantt', 'completed'])
 const closeActions = { ask: '每次询问', tray: '最小化到托盘', quit: '退出程序' }
-let preferences = { bounds: null, pinned: true, lastMode: 'main', views: {}, closeAction: 'ask', serverURL: 'http://127.0.0.1:3001' }
+const defaultStyle = () => ({ opacity: 100, locked: false, minimal: false })
+function readStyle(value) {
+  return {
+    opacity: Number.isInteger(value?.opacity) ? Math.max(40, Math.min(value.opacity, 100)) : 100,
+    locked: value?.locked === true, minimal: value?.minimal === true,
+  }
+}
+function windowFor(kind) {
+  return kind === 'calendar' ? calendarWindow : kind === 'widget' ? widgetWindow : mainWindow
+}
+function optionsFor(window) {
+  return window === calendarWindow ? preferences.calendar : preferences
+}
+function applyStyle(window) {
+  const { opacity, locked } = optionsFor(window).style
+  window.setOpacity(opacity / 100)
+  window.setMovable(!locked)
+  window.setResizable(!locked)
+}
+let preferences = { style: defaultStyle(), calendar: { style: { ...defaultStyle(), minimal: true }, bounds: null, pinned: false }, bounds: null, pinned: true, lastMode: 'main', views: {}, closeAction: 'ask', serverURL: 'http://127.0.0.1:3001' }
 
 if (!lock) app.quit()
 
@@ -74,9 +94,18 @@ function readPreferences() {
       if (typeof saved.serverURL === 'string') {
         try { preferences.serverURL = normalizeServerURL(saved.serverURL) } catch { /* Ignore invalid persisted addresses. */ }
       }
+      preferences.style = readStyle(saved.style)
+      if (saved.calendar) {
+        preferences.calendar.style = readStyle(saved.calendar.style)
+        preferences.calendar.pinned = saved.calendar.pinned === true
+        if (validBounds(saved.calendar.bounds)) {
+          const { x, y, width, height } = saved.calendar.bounds
+          preferences.calendar.bounds = { x, y, width, height }
+        }
+      }
       if (typeof saved.pinned === 'boolean') preferences.pinned = saved.pinned
       if (typeof saved.closeAction === 'string' && Object.hasOwn(closeActions, saved.closeAction)) preferences.closeAction = saved.closeAction
-      if (saved.lastMode === 'main' || saved.lastMode === 'widget') preferences.lastMode = saved.lastMode
+      if (saved.lastMode === 'main' || saved.lastMode === 'widget' || saved.lastMode === 'calendar') preferences.lastMode = saved.lastMode
       if (saved.views && typeof saved.views === 'object' && !Array.isArray(saved.views)) {
         for (const [id, view] of Object.entries(saved.views)) {
           if (/^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) && widgetViews.has(view)) preferences.views[id] = view
@@ -94,19 +123,22 @@ function isAlive(window) {
 }
 
 function captureWidgetPreferences() {
+  if (isAlive(calendarWindow)) preferences.calendar.bounds = clampWidgetBounds(calendarWindow.getNormalBounds())
   if (!isAlive(widgetWindow)) return
   preferences.bounds = clampWidgetBounds(widgetWindow.getNormalBounds())
 }
 
-function applyWidgetPin() {
-  if (!isAlive(widgetWindow)) return
-  widgetWindow.setAlwaysOnTop(preferences.pinned, process.platform === 'win32' ? 'screen-saver' : 'floating')
-  if (preferences.pinned && widgetWindow.isVisible() && !widgetWindow.isMinimized()) widgetWindow.moveTop()
+function applyWidgetPin(win) {
+  const settings = optionsFor(win)
+  if (!isAlive(win)) return
+  win.setAlwaysOnTop(settings.pinned, process.platform === 'win32' ? 'screen-saver' : 'floating')
+  if (settings.pinned && win.isVisible() && !win.isMinimized()) win.moveTop()
 }
 
-function setWidgetWorkspaces() {
-  if (process.platform === 'darwin' && isAlive(widgetWindow)) {
-    widgetWindow.setVisibleOnAllWorkspaces(preferences.pinned, { visibleOnFullScreen: preferences.pinned })
+function setWidgetWorkspaces(win) {
+  const settings = optionsFor(win)
+  if (process.platform === 'darwin' && isAlive(win)) {
+    win.setVisibleOnAllWorkspaces(settings.pinned, { visibleOnFullScreen: settings.pinned })
   }
 }
 
@@ -140,6 +172,9 @@ function updateTrayMenu() {
       checked: preferences.closeAction === action,
       click: () => setCloseAction(action),
     })) },
+    ...[['main', '完整窗口'], ['widget', '待办挂件'], ['calendar', '独立月历']].map(([kind, label]) => ({
+      label, click: () => void showMode(kind).catch(reportWindowError),
+    })),
     { label: '服务器设置', click: () => showConnectionSettings() },
     { type: 'separator' },
     { label: '退出程序', click: () => app.quit() },
@@ -148,6 +183,13 @@ function updateTrayMenu() {
 
 async function requestWindowClose(window) {
   if (closePrompt) return
+  const remaining = [widgetWindow, calendarWindow, mainWindow].find(other => other !== window && isPresented(other))
+  if (remaining) {
+    window.hide()
+    preferences.lastMode = requestedMode = registeredWindows.get(remaining.webContents).kind
+    savePreferences()
+    return
+  }
   let action = preferences.closeAction
   if (action === 'ask') {
     const prompt = new AbortController()
@@ -179,6 +221,7 @@ async function requestWindowClose(window) {
     ++switchVersion
     if (isAlive(mainWindow)) mainWindow.hide()
     if (isAlive(widgetWindow)) widgetWindow.hide()
+    if (isAlive(calendarWindow)) calendarWindow.hide()
   }
 }
 
@@ -188,17 +231,15 @@ function schedulePreferencesSave() {
   saveTimer = setTimeout(savePreferences, 350)
 }
 
-function fitWidgetToScreen() {
-  if (!isAlive(widgetWindow)) {
-    preferences.bounds = clampWidgetBounds(preferences.bounds)
-    return
-  }
-  const current = widgetWindow.getNormalBounds()
+function fitWidgetToScreen(win) {
+  if (!isAlive(win)) return
+  const settings = optionsFor(win)
+  const current = win.getNormalBounds()
   const bounds = clampWidgetBounds(current)
-  preferences.bounds = bounds
+  settings.bounds = bounds
   // Restore applies these bounds as well; don't unminimize a window on a display change.
-  if (!widgetWindow.isMinimized() && Object.keys(bounds).some(key => bounds[key] !== current[key])) {
-    widgetWindow.setBounds(bounds)
+  if (!win.isMinimized() && Object.keys(bounds).some(key => bounds[key] !== current[key])) {
+    win.setBounds(bounds)
   }
 }
 
@@ -217,7 +258,7 @@ function requireSender(event, widgetOnly = false) {
     || entry.window.webContents !== event.sender || !event.senderFrame
     || event.senderFrame !== event.sender.mainFrame
     || !isApplicationURL(event.senderFrame.url) || !isApplicationURL(event.sender.getURL())
-    || (widgetOnly && entry.kind !== 'widget')) {
+    || (widgetOnly && entry.kind === 'main')) {
     throw new Error('不允许的桌面窗口请求')
   }
   return entry.window
@@ -252,7 +293,7 @@ function showConnectionSettings(error = '') {
   window.once('ready-to-show', () => { if (isAlive(window)) { window.show(); window.focus() } })
   window.on('closed', () => {
     if (connectionWindow === window) connectionWindow = undefined
-    if (!quitting && !isAlive(mainWindow) && !isAlive(widgetWindow)) app.quit()
+    if (!quitting && !isAlive(mainWindow) && !isAlive(widgetWindow) && !isAlive(calendarWindow)) app.quit()
   })
   void window.loadURL(connectionPage).catch(error => {
     dialog.showErrorBox('无法打开服务器设置', error.message)
@@ -292,9 +333,10 @@ function registerDesktopIPC() {
       ++switchVersion
       closePrompt?.abort()
       reminders.replace([])
-      const oldWindows = [mainWindow, widgetWindow].filter(isAlive)
+      const oldWindows = [mainWindow, widgetWindow, calendarWindow].filter(isAlive)
       mainWindow = undefined
       widgetWindow = undefined
+      calendarWindow = undefined
       for (const window of oldWindows) window.destroy()
       if (preferences.serverURL !== serverURL) preferences.views = {}
       preferences.serverURL = serverURL
@@ -325,18 +367,29 @@ function registerDesktopIPC() {
     requireSender(event)
     await showMode('main')
   })
-  ipcMain.handle('desktop:get-pinned', event => {
+  ipcMain.handle('desktop:show-calendar', async event => {
     requireSender(event)
-    return preferences.pinned
+    await showMode('calendar')
   })
+  ipcMain.handle('desktop:style', (event, patch) => {
+    const win = requireSender(event, true)
+    const settings = optionsFor(win)
+    if (patch !== undefined) {
+      settings.style = readStyle({ ...settings.style, ...patch })
+      applyStyle(win)
+      schedulePreferencesSave()
+    }
+    return settings.style
+  })
+  ipcMain.handle('desktop:get-pinned', event => optionsFor(requireSender(event)).pinned)
   ipcMain.handle('desktop:set-pinned', (event, value) => {
-    requireSender(event, true)
+    const win = requireSender(event, true)
     if (typeof value !== 'boolean') throw new TypeError('置顶状态必须是布尔值')
-    preferences.pinned = value
-    setWidgetWorkspaces()
-    applyWidgetPin()
+    optionsFor(win).pinned = value
+    setWidgetWorkspaces(win)
+    applyWidgetPin(win)
     savePreferences()
-    return preferences.pinned
+    return value
   })
   powerMonitor.on('resume', reminders.check)
   ipcMain.handle('desktop:reminders', (event, items) => {
@@ -369,18 +422,28 @@ function isPresented(window) {
 }
 
 function currentMode() {
+  if (isPresented(windowFor(preferences.lastMode))) return preferences.lastMode
+  if (isPresented(calendarWindow)) return 'calendar'
   if (isPresented(widgetWindow)) return 'widget'
   if (isPresented(mainWindow)) return 'main'
   return requestedMode || preferences.lastMode
 }
 
 function createWindow(kind) {
-  const widget = kind === 'widget'
+  const calendar = kind === 'calendar'
+  const widget = kind !== 'main'
+  const settings = calendar ? preferences.calendar : preferences
+  if (calendar && !settings.bounds) {
+    const rect = preferences.bounds
+    const area = screen.getDisplayMatching(rect).workArea
+    const right = rect.x + rect.width + 16
+    settings.bounds = { ...rect, width: 390, height: 570, x: right + 390 <= area.x + area.width ? right : rect.x - 406 }
+  }
   const window = new BrowserWindow({
     ...(widget
-      ? { ...clampWidgetBounds(preferences.bounds), minWidth: WIDGET_MIN_WIDTH, minHeight: WIDGET_MIN_HEIGHT }
+      ? { ...clampWidgetBounds(settings.bounds), minWidth: WIDGET_MIN_WIDTH, minHeight: WIDGET_MIN_HEIGHT }
       : { width: 1440, height: 940, minWidth: 1040, minHeight: 720 }),
-    title: '拾光待办',
+    title: calendar ? '拾光 · 月历' : widget ? '拾光 · 待办挂件' : '拾光待办',
     icon: iconPath,
     backgroundColor: '#f7f7f5',
     autoHideMenuBar: true,
@@ -390,19 +453,21 @@ function createWindow(kind) {
     resizable: true,
     hasShadow: true,
     skipTaskbar: false,
-    ...(widget ? { maximizable: false, fullscreenable: false, alwaysOnTop: preferences.pinned } : {}),
+    ...(widget ? { maximizable: false, fullscreenable: false, alwaysOnTop: settings.pinned } : {}),
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
       preload: path.join(__dirname, 'preload.cjs'),
-      additionalArguments: widget ? ['--shiguang-widget'] : [],
+      additionalArguments: calendar ? ['--shiguang-widget', '--shiguang-calendar'] : widget ? ['--shiguang-widget'] : [],
       partition: `persist:server-${createHash('sha256').update(applicationOrigin).digest('hex')}`,
     },
   })
-  if (widget) widgetWindow = window
+  if (calendar) calendarWindow = window
+  else if (widget) widgetWindow = window
   else mainWindow = window
   const contents = window.webContents
+  if (widget) window.on('page-title-updated', event => event.preventDefault())
   const entry = { window, kind, ready: null }
   registeredWindows.set(contents, entry)
 
@@ -427,21 +492,24 @@ function createWindow(kind) {
   })
   window.on('closed', () => {
     registeredWindows.delete(contents)
+    if (calendarWindow === window) calendarWindow = undefined
     if (widgetWindow === window) widgetWindow = undefined
     if (mainWindow === window) mainWindow = undefined
     // Unexpected destruction must not strand another, hidden window in the background.
-    if (!quitting && !isAlive(connectionWindow) && !isPresented(mainWindow) && !isPresented(widgetWindow)) app.quit()
+    if (!quitting && !isAlive(connectionWindow) && !isPresented(mainWindow) && !isPresented(widgetWindow) && !isPresented(calendarWindow)) app.quit()
   })
   if (widget) {
-    setWidgetWorkspaces()
-    applyWidgetPin()
+    applyStyle(window)
+    setWidgetWorkspaces(window)
+    applyWidgetPin(window)
+    window.on('will-move', event => { if (settings.style.locked) event.preventDefault() })
     window.on('resize', schedulePreferencesSave)
     window.on('move', schedulePreferencesSave)
-    window.on('show', applyWidgetPin)
-    window.on('restore', () => { fitWidgetToScreen(); applyWidgetPin() })
+    window.on('show', () => applyWidgetPin(window))
+    window.on('restore', () => { fitWidgetToScreen(window); applyWidgetPin(window) })
     window.on('blur', () => {
       setImmediate(() => {
-        if (widgetWindow === window && isAlive(window) && window.isVisible() && !window.isMinimized()) applyWidgetPin()
+        if (isAlive(window) && window.isVisible() && !window.isMinimized() && ![widgetWindow, calendarWindow].some(w => isAlive(w) && w.isFocused())) applyWidgetPin(window)
       })
     })
   }
@@ -456,6 +524,7 @@ function createWindow(kind) {
   })
   const target = new URL(applicationURL)
   if (widget) target.searchParams.set('mode', 'widget')
+  if (calendar) target.searchParams.set('calendar', '1')
   let loadTimer
   const timedOut = new Promise((_, reject) => {
     loadTimer = setTimeout(() => {
@@ -482,17 +551,16 @@ async function showMode(kind) {
   if (quitting || !applicationURL) return null
   requestedMode = kind
   const version = ++switchVersion
-  const existing = kind === 'widget' ? widgetWindow : mainWindow
+  const existing = windowFor(kind)
   const entry = isAlive(existing) ? registeredWindows.get(existing.webContents) : createWindow(kind)
   const window = await entry.ready
   // A newer request wins if two lazy loads/switches overlap.
   if (quitting || version !== switchVersion || !isAlive(window)) return null
   if (window.isMinimized()) window.restore()
-  if (kind === 'widget') fitWidgetToScreen()
+  if (kind !== 'main') fitWidgetToScreen(window)
   window.show()
   window.focus()
-  const other = kind === 'widget' ? mainWindow : widgetWindow
-  if (isAlive(other)) other.hide()
+
   preferences.lastMode = kind
   savePreferences()
   return window
@@ -505,12 +573,14 @@ function reportWindowError(error) {
 }
 
 function revealCurrentMode() {
-  if (applicationURL && !quitting) void showMode(currentMode()).catch(reportWindowError)
+  if (applicationURL && !quitting) void showMode(preferences.lastMode).catch(reportWindowError)
 }
 
 if (lock) {
   app.on('second-instance', (_event, commandLine) => {
-    if (commandLine.includes('--widget')) {
+    if (commandLine.includes('--calendar')) {
+      if (applicationURL && !quitting) void showMode('calendar').catch(reportWindowError)
+    } else if (commandLine.includes('--widget')) {
       requestedMode = 'widget'
       if (applicationURL && !quitting) void showMode('widget').catch(reportWindowError)
     } else {
@@ -545,6 +615,7 @@ if (lock) {
         { label: '窗口', submenu: [
           { label: '打开拾光待办', click: revealCurrentMode },
           { label: '完整窗口', click: () => void showMode('main').catch(reportWindowError) },
+          { label: '独立月历', click: () => void showMode('calendar').catch(reportWindowError) },
           { label: '桌面挂件', click: () => void showMode('widget').catch(reportWindowError) },
           { type: 'separator' }, { role: 'minimize' }, { role: 'front' },
         ] },
@@ -558,7 +629,8 @@ if (lock) {
       registerDesktopIPC()
       const onDisplaysChanged = () => {
         if (quitting) return
-        fitWidgetToScreen()
+        if (isAlive(widgetWindow)) fitWidgetToScreen(widgetWindow)
+        if (isAlive(calendarWindow)) fitWidgetToScreen(calendarWindow)
         schedulePreferencesSave()
       }
       screen.on('display-removed', onDisplaysChanged)

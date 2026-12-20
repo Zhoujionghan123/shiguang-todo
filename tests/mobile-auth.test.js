@@ -85,9 +85,9 @@ test('令牌模式：注册登录返回令牌且不写 Cookie，Bearer 鉴权不
   });
 });
 
-test('App 跨域：仅放行内置 App 来源的令牌请求，不允许携带凭据', { timeout: 60000 }, async () => {
+test('跨域：仅放行内置 App 与指定扩展来源的令牌请求，不允许携带凭据', { timeout: 60000 }, async () => {
   await withServer({ wechatLogin: null }, async ({ call, email }) => {
-    for (const origin of [APP_ORIGIN, 'https://localhost']) {
+    for (const origin of [APP_ORIGIN, 'https://localhost', 'chrome-extension://mfmoadilnndobhldegmlhonalgcpbehe']) {
       const preflight = await call('OPTIONS', '/api/tasks', {
         headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'authorization,content-type' }, status: 204,
       });
@@ -95,6 +95,8 @@ test('App 跨域：仅放行内置 App 来源的令牌请求，不允许携带�
       assert.match(preflight.headers.get('access-control-allow-headers'), /Authorization/);
       assert.equal(preflight.headers.get('access-control-allow-credentials'), null);
     }
+    await call('POST', '/api/tasks', { headers: { Origin: 'chrome-extension://mfmoadilnndobhldegmlhonalgcpbehe' }, status: 403 });
+    await call('POST', '/api/tasks', { headers: { Origin: 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', ...tokenMode }, status: 403 });
     const foreign = await call('OPTIONS', '/api/tasks', { headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST' }, status: 401 });
     assert.equal(foreign.headers.get('access-control-allow-origin'), null);
 

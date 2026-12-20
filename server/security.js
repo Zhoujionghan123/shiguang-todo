@@ -23,7 +23,7 @@ export function hashToken(token) {
   return createHash('sha256').update(token, 'utf8').digest('hex');
 }
 
-export const APP_ORIGINS = new Set(['capacitor://localhost', 'https://localhost']);
+export const APP_ORIGINS = new Set(['capacitor://localhost', 'https://localhost', 'chrome-extension://mfmoadilnndobhldegmlhonalgcpbehe']);
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 export function cookieToken(req) {
@@ -49,7 +49,7 @@ export function appCors(req, res, next) {
   res.append('Vary', 'Origin');
   if (req.method !== 'OPTIONS') return next();
   res.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE');
-  res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Shiguang-Auth');
+  res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Shiguang-Auth, Idempotency-Key');
   res.set('Access-Control-Max-Age', '600');
   res.status(204).end();
 }

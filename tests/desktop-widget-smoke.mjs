@@ -25,7 +25,7 @@ async function launch() {
 }
 async function widgetDetails() {
   return desktop.evaluate(({ BrowserWindow, globalShortcut }) => {
-    const widget = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('mode=widget'));
+    const widget = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('mode=widget') && !window.webContents.getURL().includes('calendar=1'));
     const main = BrowserWindow.getAllWindows().find(window => !window.webContents.getURL().includes('mode=widget'));
     return {
       bounds: widget.getBounds(), pinned: widget.isAlwaysOnTop(), visible: widget.isVisible(),
@@ -114,7 +114,7 @@ try {
   const details = await widgetDetails();
   expect(details.pinned).toBe(true);
   expect(details.visible).toBe(true);
-  expect(details.mainVisible).toBe(false);
+  expect(details.mainVisible).toBe(true);
   expect(details.resizable).toBe(true);
   expect(details.movable).toBe(true);
   expect(details.minimum).toEqual([360, 420]);
@@ -193,6 +193,8 @@ try {
   await widget.getByLabel('最小化挂件').click();
   await expect.poll(async () => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('mode=widget')).isMinimized())).toBe(true);
   await desktop.evaluate(({ app }) => app.emit('activate'));
+  await expect.poll(() => desktop.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('mode=widget')).isMinimized())).toBe(false);
   await expect.poll(async () => (await widgetDetails()).visible).toBe(true);
   await desktop.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('mode=widget'));
@@ -214,6 +216,28 @@ try {
     return window.getBounds();
   });
   await expect.poll(async () => JSON.parse(await fs.readFile(path.join(profile, 'desktop-window.json'), 'utf8')).bounds).toEqual(savedBounds);
+  const newCalendar = desktop.waitForEvent('window');
+  await widget.getByLabel('独立月历').click();
+  const calendar = await newCalendar;
+  await expect(calendar.getByLabel('桌面日历')).toBeVisible();
+  await expect(calendar.locator('.widget-toolbar')).toBeHidden();
+  expect(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.isVisible()).length)).toBe(3);
+  await calendar.getByLabel('挂件外观', { exact: true }).click();
+  await calendar.getByLabel('锁定位置和大小').check();
+  await calendar.getByRole('slider', { name: '不透明度' }).press('ArrowLeft');
+  const calendarState = () => desktop.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('calendar=1'));
+    return { visible: w.isVisible(), resizable: w.isResizable(), opacity: Math.round(w.getOpacity()*100) };
+  });
+  await expect.poll(calendarState).toEqual({visible:true,resizable:false,opacity:95});
+  expect(await widget.evaluate(() => window.desktop.widgetStyle())).toEqual({minimal:false,locked:false,opacity:100});
+  await calendar.keyboard.press('Escape');
+  await calendar.locator('.toast').waitFor({ state: 'hidden' });
+  await calendar.screenshot({ path: path.join(root, '.test-artifacts/calendar-standalone.png') });
+  await calendar.getByLabel('关闭挂件', { exact: true }).click();
+  await expect.poll(async () => (await calendarState()).visible).toBe(false);
+  await closeMain();
+  await expect.poll(nativeMainVisible).toBe(false);
   await mockClosePrompt(0, true);
   const closeWidget = () => widget.getByLabel('关闭挂件', { exact: true }).click();
   const trayMenuAction = label => desktop.evaluate((_electron, label) => {
@@ -249,6 +273,13 @@ try {
   await expect.poll(() => desktop.evaluate(() => globalThis.smokeNotifications), { timeout: 9000 })
     .toEqual([expect.stringContaining('独立挂件提醒')]);
   const restoredDetails = await widgetDetails();
+  const calendarAgain = desktop.waitForEvent('window');
+  await restored.getByLabel('独立月历').click();
+  const reopened = await calendarAgain;
+  await expect(reopened.getByLabel('桌面日历')).toBeVisible();
+  expect(await reopened.evaluate(() => window.desktop.widgetStyle())).toEqual({minimal:true,locked:true,opacity:95});
+  await reopened.getByLabel('关闭挂件', { exact: true }).click();
+  await expect.poll(async () => (await calendarState()).visible).toBe(false);
   expect(restoredDetails.bounds).toEqual(savedBounds);
   expect(restoredDetails.pinned).toBe(false);
   await restored.getByLabel('挂件视图').selectOption('all');
@@ -270,7 +301,7 @@ try {
   await mockClosePrompt(1, true);
   await Promise.all([
     desktop.waitForEvent('close'),
-    desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()),
+    desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.isVisible()).close()),
   ]);
   desktop = undefined;
   expect(JSON.parse(await fs.readFile(path.join(profile, 'desktop-window.json'), 'utf8')).closeAction).toBe('quit');

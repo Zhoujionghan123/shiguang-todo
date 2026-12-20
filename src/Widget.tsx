@@ -12,9 +12,13 @@ export function openWidget() {
 }
 
 export function WidgetTitlebar({ onError }: { onError?: (message: string) => void }) {
+  const [style, setStyle] = useState<WidgetStyle>({ opacity: 100, locked: false, minimal: false })
+  const [panel, setPanel] = useState(false)
+  const calendar = window.desktop?.calendar
   const [pinned, setPinned] = useState(false)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
+    if (window.desktop?.widgetStyle) void window.desktop.widgetStyle().then(setStyle).catch(error => onError?.(error.message))
     if (window.desktop) window.desktop.getPinned().then(setPinned).catch(error => onError?.(error.message))
   }, [onError])
   async function action(callback: () => Promise<unknown>) {
@@ -28,14 +32,37 @@ export function WidgetTitlebar({ onError }: { onError?: (message: string) => voi
     window.location.assign(url.href)
     return Promise.resolve()
   }
-  return <header className="widget-titlebar">
-    <span className="widget-brand"><span><Check size={18} strokeWidth={3} /></span><b>拾光</b><small>桌面待办</small></span>
+  function change(patch: Partial<WidgetStyle>) {
+    setStyle(current => ({ ...current, ...patch }))
+    void window.desktop?.widgetStyle?.(patch).catch(error => onError?.(error.message))
+  }
+  useEffect(() => {
+    if (!panel) return
+    const dismiss = (event: PointerEvent) => { if (!(event.target as Element).closest('.widget-appearance, .appearance-trigger')) setPanel(false) }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setPanel(false) }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('keydown', escape)
+    return () => { document.removeEventListener('pointerdown', dismiss); document.removeEventListener('keydown', escape) }
+  }, [panel])
+  return <header className="widget-titlebar" data-minimal={style.minimal} data-locked={style.locked}>
+    <span className="widget-brand"><span><Check size={18} strokeWidth={3} /></span><b>拾光</b><small>{calendar ? '桌面月历' : '桌面待办'}</small></span>
     <GripHorizontal className="widget-grip" size={18} />
     <div className="widget-window-actions">
+      {window.desktop?.widgetStyle && <button className="icon-button appearance-trigger" title="挂件外观" aria-label="挂件外观" aria-expanded={panel} onClick={() => setPanel(!panel)}><Settings2 size={15} /></button>}
+      {window.desktop?.showCalendar && !calendar && <button className="icon-button" title="独立月历" aria-label="独立月历" onClick={() => action(window.desktop!.showCalendar!)}><CalendarDays size={15} /></button>}
+      {calendar && <button className="icon-button" title="待办挂件" aria-label="待办挂件" onClick={() => action(window.desktop!.showWidget)}><LayoutList size={15} /></button>}
       {window.desktop && <button className={`icon-button ${pinned ? 'is-pinned' : ''}`} aria-label={pinned ? '取消置顶' : '窗口置顶'} aria-pressed={pinned} title={pinned ? '当前置顶，点击取消' : '让挂件保持在其他窗口上方'} disabled={busy} onClick={() => action(async () => setPinned(await window.desktop!.setPinned(!pinned)))}>{pinned ? <Pin size={15} /> : <PinOff size={15} />}</button>}
       <button className="icon-button" title="返回完整窗口" aria-label="返回完整窗口" onClick={() => action(showMain)} disabled={busy}><Maximize2 size={15} /></button>
       {window.desktop && <><button className="icon-button" title="最小化到任务栏" aria-label="最小化挂件" onClick={() => action(() => window.desktop!.minimize())} disabled={busy}><Minus size={17} /></button><button className="icon-button widget-close" title="关闭挂件" aria-label="关闭挂件" onClick={() => action(() => window.desktop!.closeWidget())} disabled={busy}><X size={16} /></button></>}
     </div>
+    {panel && <section className="widget-appearance" aria-label="挂件外观设置">
+      <strong>{calendar ? '月历' : '待办'}挂件</strong>
+      <div>不透明度 <output>{style.opacity}%</output></div>
+      <input aria-label="不透明度" type="range" min={40} max={100} step={5} value={style.opacity} onChange={e => change({ opacity: Number(e.target.value) })} />
+      <label>极简模式<input type="checkbox" checked={style.minimal} onChange={e => change({ minimal: e.target.checked })} /></label>
+      <label>锁定位置和大小<input type="checkbox" checked={style.locked} onChange={e => change({ locked: e.target.checked })} /></label>
+      <button onClick={() => change({ opacity: 100, minimal: !!calendar, locked: false })}>恢复默认外观</button>
+    </section>}
   </header>
 }
 
@@ -85,7 +112,7 @@ export default function Widget(props: WidgetProps) {
   return <>
     <WidgetTitlebar onError={props.onError} />
     <div className="widget-toolbar">
-      <label className="widget-view-select"><LayoutList size={16} /><select aria-label="挂件视图" value={view} onChange={event => props.onView(event.target.value as View)}><option value="all">待办清单</option><option value="today">今日聚焦</option><option value="quadrants">四象限</option><option value="calendar">日历视图</option><option value="gantt">甘特图</option><option value="completed">已完成</option></select><ChevronDown size={13} /></label>
+      {window.desktop?.calendar ? <strong className="calendar-caption">月历</strong> : <label className="widget-view-select"><LayoutList size={16} /><select aria-label="挂件视图" value={view} onChange={event => props.onView(event.target.value as View)}><option value="all">待办清单</option><option value="today">今日聚焦</option><option value="quadrants">四象限</option><option value="calendar">日历视图</option><option value="gantt">甘特图</option><option value="completed">已完成</option></select><ChevronDown size={13} /></label>}
       <select className="widget-group-select" aria-label="挂件分组" value={props.activeGroup ?? ''} onChange={event => props.onGroup(event.target.value ? Number(event.target.value) : null)}><option value="">所有分组</option>{groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select>
       <button className={`icon-button ${searchOpen ? 'selected' : ''}`} aria-label="搜索挂件待办" aria-expanded={searchOpen} onClick={() => { setSearchOpen(value => !value); if (searchOpen) props.onQuery(''); else requestAnimationFrame(() => props.searchRef.current?.focus()) }}><Search size={16} /></button>
     </div>
