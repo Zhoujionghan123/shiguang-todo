@@ -21,13 +21,13 @@
   },
   "window": {
     "navigationBarTitleText": "拾光待办",
-    "navigationBarBackgroundColor": "#f6f4ef",
+    "navigationBarBackgroundColor": "#f1f6f4",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#f6f4ef"
+    "backgroundColor": "#f1f6f4"
   },
   "tabBar": {
-    "color": "#8a8f98",
-    "selectedColor": "#3d5aa8",
+    "color": "#63766f",
+    "selectedColor": "#226757",
     "backgroundColor": "#ffffff",
     "borderStyle": "white",
     "list": [

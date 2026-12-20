@@ -246,7 +246,7 @@ export default function App() {
     const version = identityVersion.current
     stopVoice()
     const parsed = parseQuick(quick, date, spoken.current)
-    const title = parsed.title, dueDate = parsed.dueDate ?? ((isWidget && quickDate) || (view === 'today' ? date : null))
+    const title = parsed.title, dueDate = parsed.dueDate ?? ((isWidget && quickDate) || (isWidget && view === 'calendar' ? selectedDate : view === 'today' ? date : null))
     if (!title) return
     setQuickBusy(true)
     try {

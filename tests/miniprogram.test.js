@@ -59,7 +59,9 @@ async function until(check, message) {
 
 function fetchWx(base) {
   const state = installWx(({ url, method, header, data, success, fail }) => {
-    fetch(url.replace(config.API_BASE, base), { method, headers: header, body: method === 'GET' ? undefined : JSON.stringify(data) })
+    const target = new URL(url.replace(config.API_BASE, base));
+    if (method === 'GET' && data) target.search = new URLSearchParams(data).toString();
+    fetch(target, { method, headers: header, body: method === 'GET' ? undefined : JSON.stringify(data) })
       .then(async response => {
         const text = await response.text();
         success({ statusCode: response.status, data: text ? JSON.parse(text) : '' });
@@ -173,6 +175,13 @@ test('小程序端到端：微信票据注册绑定、任务增改删、解绑�
 
     const { groups } = await api.request('/groups');
     const { task } = await api.request('/tasks', { method: 'POST', data: { title: '小程序待办', groupId: groups[0].id, dueDate: tasks.localDate() } });
+    const beforeLoad = calls.length;
+    const snapshot = await loadApp().loadData();
+    assert.equal(calls.length - beforeLoad, 1, '新版服务端一次加载版本、任务和分组');
+    assert.deepEqual(snapshot.groups, groups);
+    assert.equal(snapshot.tasks[0].id, task.id);
+    assert.equal(typeof snapshot.revision, 'number');
+    assert.deepEqual(await api.request('/sync'), { revision: snapshot.revision });
     const patched = await api.request(`/tasks/${task.id}`, { method: 'PATCH', data: { completed: true, priority: 'high' } });
     assert.equal(patched.task.completed, true);
     assert.equal(patched.task.priority, 'high');
@@ -650,6 +659,19 @@ test('语音：宽松日期与末尾标点仅用于口述，插件授权、识�
     wx.navigateTo = ({ url, events }) => { assert.equal(url, '/voice/pages/entry/entry'); events.recognized(emitted); };
     quick.voice(); assert.equal(quick.data.quick, emitted.text); assert.equal(state.calls.length, 0);
     await quick.add(); assert.equal(state.calls.at(-1).data.title, '提交方案'); assert.equal(state.calls.at(-1).data.dueDate, tasks.addDays(tasks.localDate(), 1));
+    const direct = pageInstance(loadPage('voice/pages/entry/entry', app));
+    direct.onLoad();
+    direct.onText({ detail: { value: '后天买菜。' } });
+    const beforeSend = state.calls.length;
+    wx.navigateTo = ({ events }) => {
+      direct.getOpenerEventChannel = () => ({ emit: (name, value) => events[name](value) });
+      direct.sendTask(); direct.sendTask();
+    };
+    quick.voice();
+    await until(() => !quick.data.adding, '语音提交结束');
+    assert.equal(state.calls.length, beforeSend + 1);
+    assert.equal(state.calls.at(-1).data.title, '买菜');
+    assert.equal(state.calls.at(-1).data.dueDate, tasks.addDays(tasks.localDate(), 2));
     permitted = false;
     const denied = pageInstance(loadPage('voice/pages/entry/entry', app)); denied.onLoad(); denied.start();
     assert.equal(denied.data.needsSettings, true); assert.equal(started, 1);

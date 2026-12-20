@@ -25,17 +25,19 @@
 
 <view class="container" wx:else>
   <view class="summary card">
+    <view class="sun"></view>
     <view>
       <view class="title">{{groupName || '我的待办'}}</view>
-      <view class="subtitle">今天还有 {{todayCount}} 件待完成 · 今日完成度 {{progress}}%</view>
+      <view class="subtitle">{{loading ? "正在同步今日安排…" : "今日待办 " + todayCount + " 件 · 已完成 " + progress + "%"}}</view>
     </view>
+    <view class="meter"><view style="width: {{progress}}%"></view></view>
     <view class="clear" wx:if="{{groupName}}" bindtap="clearGroup">全部分组</view>
   </view>
 
   <view class="quick card">
     <input class="input quick-input" value="{{quick}}" placeholder="记一件小事，可用“明天 买菜”" maxlength="200" confirm-type="done" bindinput="onQuick" bindconfirm="add" />
     <button class="add" size="mini" disabled="{{adding || !quick}}" bindtap="add">添加</button>
-    <view class="more" aria-role="button" aria-label="语音快捷输入" bindtap="voice">语音</view>
+    <view class="more speak" aria-role="button" aria-label="语音快捷输入" bindtap="voice"><text class="wave">▎▍▎</text>语音</view>
     <view class="more" bindtap="create">详细</view>
   </view>
 
@@ -46,7 +48,7 @@
   </scroll-view>
 
   <view class="error" wx:if="{{error}}">{{error}}</view>
-  <view class="empty" wx:elif="{{loading}}">正在加载…</view>
+  <view wx:elif="{{loading}}" aria-label="正在加载"><view class="skeleton" wx:for="{{[1,2,3]}}" wx:key="*this"></view></view>
 
   <block wx:elif="{{view === 'all' || view === 'today'}}">
     <view class="empty" wx:if="{{!sections.length}}">{{view === 'today' ? '今天没有待办，给自己留点空白。' : '还没有待办，先记下一件小事吧。'}}</view>

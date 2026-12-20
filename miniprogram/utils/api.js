@@ -91,7 +91,7 @@ function request(path, { method = 'GET', data } = {}) {
     }
     wx.request({
       url, method: actual, header, timeout: 15000, dataType: 'json',
-      data: method === 'GET' ? undefined : (data || {}),
+      data: method === 'GET' ? data : (data || {}),
       success(res) {
         try { assertCurrent(snapshot) } catch (error) { reject(error); return }
         const body = res.data && typeof res.data === 'object' ? { ...res.data } : {}

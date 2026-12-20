@@ -73,12 +73,16 @@ Page({
     try { this._manager.stop() } catch (_) { this.setData({ recording: false, error: '停止识别失败，请重试。' }) }
   },
   onText(event) { if (!this.data.recording) this.setData({ text: event.detail.value }) },
-  useText() {
+  sendTask() { this.finish(true) },
+  useText() { this.finish(false) },
+  finish(submit) {
+    if (this._sent) return
     if (!this.active() || this.data.recording || this.data.preparing) return
     const text = t.cleanSpeech(this.data.text)
     if (!text) { this.setData({ error: '请先说话或输入文字。' }); return }
     const channel = this.getOpenerEventChannel()
-    channel.emit('recognized', { text })
+    this._sent = true
+    channel.emit('recognized', submit ? { text, submit } : { text })
     wx.navigateBack()
   },
   onHide() {

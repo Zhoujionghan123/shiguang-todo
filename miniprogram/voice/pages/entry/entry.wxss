@@ -2,3 +2,6 @@
 .status { text-align: center; color: #3d5aa8; margin: 24rpx 0; font-size: 26rpx; }
 .transcript { height: 260rpx; }
 .btn { min-height: 88rpx; }
+.sound { display:flex; height:66rpx; align-items:center; justify-content:center; margin-top:24rpx; }
+.sound view { width:8rpx; height:50rpx; margin:0 5rpx; border-radius:10rpx; background:#2f9276; animation:listen .65s ease-in-out infinite alternate; }
+@keyframes listen { from {transform:scaleY(.24)} to {transform:scaleY(1)} }

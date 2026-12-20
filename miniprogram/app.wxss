@@ -1,15 +1,15 @@
 page {
   --ink: #2b2f36;
-  --muted: #8a8f98;
+  --muted: #63766f;
   --line: #ebe7df;
   --card: #ffffff;
-  --accent: #3d5aa8;
-  --accent-soft: #e9eef9;
+  --accent: #226757;
+  --accent-soft: #e0f1ea;
   --red: #c95b5b;
   --amber: #c08a3e;
   --blue: #4f74c4;
   --gray: #92969c;
-  background: #f6f4ef;
+  background: #f1f6f4;
   color: var(--ink);
   font-size: 30rpx;
   line-height: 1.5;
@@ -20,9 +20,9 @@ page {
 .title { font-size: 40rpx; font-weight: 600; }
 .subtitle { color: var(--muted); font-size: 26rpx; margin-top: 8rpx; }
 .label { display: block; font-size: 26rpx; color: var(--muted); margin: 24rpx 0 10rpx; }
-.input { background: #f7f6f2; border-radius: 16rpx; padding: 0 24rpx; height: 88rpx; font-size: 30rpx; }
-.textarea { background: #f7f6f2; border-radius: 16rpx; padding: 20rpx 24rpx; width: 100%; box-sizing: border-box; height: 180rpx; font-size: 30rpx; }
-.picker { background: #f7f6f2; border-radius: 16rpx; padding: 0 24rpx; height: 88rpx; line-height: 88rpx; }
+.input { background: #f2f6f4; border-radius: 16rpx; padding: 0 24rpx; height: 88rpx; font-size: 30rpx; }
+.textarea { background: #f2f6f4; border-radius: 16rpx; padding: 20rpx 24rpx; width: 100%; box-sizing: border-box; height: 180rpx; font-size: 30rpx; }
+.picker { background: #f2f6f4; border-radius: 16rpx; padding: 0 24rpx; height: 88rpx; line-height: 88rpx; }
 .btn { border-radius: 999rpx; font-size: 30rpx; font-weight: 500; margin-top: 28rpx; }
 .btn-primary { background: var(--accent); color: #fff; }
 .btn-plain { background: var(--accent-soft); color: var(--accent); }
@@ -42,3 +42,7 @@ page {
 .tag { display: inline-block; font-size: 22rpx; padding: 2rpx 14rpx; border-radius: 999rpx; background: #f1efe9; color: var(--muted); margin-right: 10rpx; }
 .tag-red { background: #fbecec; color: var(--red); }
 .tag-blue { background: var(--accent-soft); color: var(--accent); }
+.card { box-shadow:0 8rpx 26rpx rgba(22,64,53,.055); border-radius:30rpx; }
+.btn-primary { background:linear-gradient(110deg,#205e50,#257964); }
+.btn,.check,.view-tab,.more,.add { transition:transform .15s ease, background-color .22s ease; }
+.btn:active,.check:active,.more:active,.add:active,.view-tab:active { transform:scale(.95); }

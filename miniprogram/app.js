@@ -22,11 +22,15 @@ App({
   },
 
   async syncRevision() {
+    return (await this.readSync()).revision
+  },
+
+  async readSync(includeLists = false) {
     try {
-      const { revision } = await api.request('/sync')
-      return typeof revision === 'number' && Number.isFinite(revision) ? revision : null
+      const { revision, tasks, groups } = await api.request('/sync', { data: includeLists ? { include: 'lists' } : undefined })
+      return { revision: Number.isFinite(revision) ? revision : null, tasks, groups }
     } catch (error) {
-      if (error.status === 404) return null // Older servers still support full refresh.
+      if (error.status === 404) return { revision: null } // Older servers still support full refresh.
       throw error
     }
   },
@@ -35,9 +39,13 @@ App({
     const request = this._dataGeneration = (this._dataGeneration || 0) + 1
     const snapshot = api.context()
     // Read revision first: a concurrent change during the list fetch will be detected next tick.
-    const revision = await this.syncRevision()
+    let { revision, tasks, groups } = await this.readSync(true)
     api.assertCurrent(snapshot)
-    const [{ tasks }, { groups }] = await Promise.all([api.request('/tasks'), api.request('/groups')])
+    if (!Array.isArray(tasks) || !Array.isArray(groups)) {
+      const lists = await Promise.all([api.request('/tasks'), api.request('/groups')])
+      tasks = lists[0].tasks
+      groups = lists[1].groups
+    }
     api.assertCurrent(snapshot)
     if (request !== this._dataGeneration || !isActive()) return null
     this.globalData.tasks = tasks

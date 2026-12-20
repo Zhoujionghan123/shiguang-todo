@@ -14,3 +14,31 @@
 .widget-auth-content{flex:1;min-height:0;overflow:auto}.widget-auth .auth-page{min-height:100%;height:auto;display:block}.widget-auth .auth-story,.widget-auth .auth-bottom{display:none}.widget-auth .auth-form-side{display:block;padding:24px 22px;min-height:0}.widget-auth .auth-form-wrap{width:100%;max-width:340px;margin:0 auto}.widget-auth .auth-form-wrap h2{font-size:23px}.widget-auth .auth-form-wrap>p{font-size:13px}.widget-auth .auth-form{gap:13px}.widget-auth .auth-submit{margin-top:4px;padding:11px}.widget-auth .loading-screen{min-height:100%;height:auto;padding:40px 20px}.widget-auth .auth-mobile-logo{display:block;margin-bottom:20px}
 @media(max-width:390px){.widget-brand small{display:none}.widget-toolbar{gap:5px}.widget-capture{margin-left:10px;margin-right:10px;padding:8px}.widget-body{padding-left:10px;padding-right:10px}.widget-quick-options{gap:4px}.widget-quick-options .widget-detail-add span{display:none}.widget-quick-options select,.widget-quick-options button{padding-left:2px;padding-right:2px}.widget-shell .calendar-day-top .day-add{display:none}.widget-shell .quadrant-card header h3{font-size:12px}.widget-shell .form-row{grid-template-columns:1fr}}
 @media(max-height:480px){.widget-titlebar{height:40px;min-height:40px}.widget-toolbar{padding-top:7px;padding-bottom:6px}.widget-capture{margin-bottom:7px;padding-top:5px;padding-bottom:6px}.widget-quick-options{margin-top:5px;padding-top:5px}.widget-footer{min-height:32px}.widget-shell .modal-backdrop{padding:6px}.widget-shell .modal{max-height:calc(100dvh - 12px)}}
+
+/* Desktop month and selected-day agenda */
+.desk-month { background:white; border-radius:16px; overflow:hidden; border:1px solid #dce5df; color:#21473f }
+.desk-month header,.desk-agenda>div:first-child { display:flex; align-items:center; gap:6px }
+.desk-month header { padding:12px 14px; background:linear-gradient(115deg,#183e39,#326858); color:white }
+.desk-month strong { margin-right:auto; font-size:21px }
+.desk-month strong small { font-size:12px; color:#bcdbcc; font-weight:400 }
+.desk-month header button,.desk-agenda>div:first-child button { border:0; border-radius:9px; background:#ffffff1c; color:inherit; min-width:29px; height:30px; font-size:12px; padding:0 8px }
+.desk-month header button:not(:nth-child(3)) { font-size:21px }
+.desk-month header button:hover { background:#ffffff38 }
+.widget-shell .desk-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); padding:8px; border:none; gap:2px; background:white; border-radius:0; text-align:center }
+.desk-days small { font-size:11px; color:#64796e; padding:4px }
+.desk-days button { position:relative; height:clamp(34px,6vh,48px); font-size:13px; font-variant-numeric:tabular-nums; background:none; border:none; border-radius:11px; color:inherit; padding:0 0 6px }
+.desk-days button.muted-day { color:#a6b3ac }
+.desk-days button:hover { background:#eef5f2 }
+.desk-days button[aria-current] { box-shadow:inset 0 0 0 1px #dc8056; color:#ab4926 }
+.desk-days button[aria-pressed=true] { background:#23564b; color:white }
+.desk-days button span { position:absolute; bottom:4px; left:0; right:0; display:flex; gap:2px; justify-content:center; font-size:9px; line-height:8px }
+.desk-days i { width:4px; height:4px; border-radius:50% }
+.desk-agenda { padding:10px 13px; border-top:1px solid #e4ebe6; font-size:13px }
+.desk-agenda>div:first-child button { margin-left:auto; background:#e5f2eb }
+.desk-agenda small,.desk-agenda p { color:#62776e }
+.desk-agenda p { text-align:center; padding:8px }
+@media (prefers-reduced-motion:no-preference) {
+  .desk-days { animation:month-enter .2s ease-out }
+  .desk-days button { transition:background .16s,color .16s }
+}
+@keyframes month-enter { from {opacity:.55;transform:translateY(4px)} }

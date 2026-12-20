@@ -32,6 +32,10 @@ Page({
       if (!this.isShown(show, snapshot)) return
       this.setData({ guest: !user })
       if (!user) return
+      if (app.globalData.tasks.length || app.globalData.revision != null) {
+        this.setData({ loading: false, error: '' })
+        this.render()
+      }
       await this.refresh()
     } catch (error) {
       if (this.isShown(show, snapshot)) this.setData({ loading: false, error: error.message })
@@ -137,15 +141,17 @@ Page({
   onQuick(event) { this._spokenQuick = null; this.setData({ quick: event.detail.value }) },
 
   voice() {
+    if (this.data.adding) return
     const snapshot = api.context()
     wx.navigateTo({
       url: '/voice/pages/entry/entry',
       events: {
-        recognized: ({ text }) => {
+        recognized: ({ text, submit }) => {
           if (!api.isCurrent(snapshot)) return
           const cleaned = t.cleanSpeech(text)
           this._spokenQuick = cleaned
           this.setData({ quick: cleaned })
+          if (submit === true) this.add()
         },
       },
       fail: () => { if (api.isCurrent(snapshot)) app.toast('语音页面暂不可用，请使用文字输入') },

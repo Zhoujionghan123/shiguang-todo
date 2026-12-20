@@ -234,14 +234,29 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier
 
   app.use(['/api/groups', '/api/tasks', '/api/sync'], requireAuth);
 
+  async function listGroups(userId) {
+    const [rows] = await pool.execute('SELECT id, name, color FROM task_groups WHERE user_id = ? ORDER BY id', [userId]);
+    return rows.map(publicGroup);
+  }
+
+  async function listTasks(userId) {
+    const [rows] = await pool.execute('SELECT * FROM tasks WHERE user_id = ? ORDER BY created_at DESC, id DESC', [userId]);
+    return rows.map(publicTask);
+  }
+
   app.get('/api/sync', async (req, res) => {
     const [rows] = await pool.execute('SELECT revision FROM sync_revisions WHERE user_id = ?', [req.auth.user.id]);
-    res.json({ revision: rows[0] ? Number(rows[0].revision) : 0 });
+    const revision = rows[0] ? Number(rows[0].revision) : 0;
+    if (req.query.include === 'lists') {
+      // Read revision first so concurrent writes are detected on the next poll.
+      const [tasks, groups] = await Promise.all([listTasks(req.auth.user.id), listGroups(req.auth.user.id)]);
+      return res.json({ revision, tasks, groups });
+    }
+    res.json({ revision });
   });
 
   app.get('/api/groups', async (req, res) => {
-    const [rows] = await pool.execute('SELECT id, name, color FROM task_groups WHERE user_id = ? ORDER BY id', [req.auth.user.id]);
-    res.json({ groups: rows.map(publicGroup) });
+    res.json({ groups: await listGroups(req.auth.user.id) });
   });
 
   app.post('/api/groups', async (req, res) => {
@@ -285,8 +300,7 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier
   });
 
   app.get('/api/tasks', async (req, res) => {
-    const [rows] = await pool.execute('SELECT * FROM tasks WHERE user_id = ? ORDER BY created_at DESC, id DESC', [req.auth.user.id]);
-    res.json({ tasks: rows.map(publicTask) });
+    res.json({ tasks: await listTasks(req.auth.user.id) });
   });
 
   app.post('/api/tasks', async (req, res) => {
