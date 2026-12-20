@@ -1,3 +1,4 @@
+const recurrence = require('../../utils/recurrence')
 const api = require('../../utils/api')
 const t = require('../../utils/tasks')
 const app = getApp()
@@ -6,6 +7,7 @@ Page({
   data: {
     id: null, title: '', notes: '', groupNames: ['未分组'], groupIndex: 0, priorityNames: t.priorities.map(p => p.label),
     priorityIndex: 1, important: false, startDate: '', dueDate: '', completed: false, busy: false, error: '',
+    repeatLabels: recurrence.labels, repeatIndex: 0, interval: 2, until: '', paused: false, anchor: '', nextDates: '',
     shortcuts: [], loadFailed: false, reminderDate: '', reminderTime: '', reminderDirty: false,
     savedRemindAt: '', savedNotice: '', reminderTemplateId: '', subscribing: false, subscriptionNotice: '', subscriptionSettings: false,
   },
@@ -33,6 +35,10 @@ Page({
     if (task) {
       wx.setNavigationBarTitle({ title: '待办详情' })
       this.setData({
+        utcOffset: task.repeatRule?.utcOffset ?? -new Date().getTimezoneOffset(),
+        repeatIndex: task.repeatRule ? recurrence.kinds.indexOf(task.repeatRule.type) : 0,
+        interval: task.repeatRule?.interval || 2, until: task.repeatRule?.until || '',
+        paused: !!task.repeatRule?.paused, anchor: task.repeatRule?.anchor || '',
         ...base, id, title: task.title, notes: task.notes, important: task.important, completed: task.completed,
         startDate: task.startDate || '', dueDate: task.dueDate || '', ...t.reminderParts(task.remindAt), savedRemindAt: task.remindAt || '',
         groupIndex: Math.max(0, groups.findIndex(g => g.id === task.groupId) + 1),
@@ -42,6 +48,7 @@ Page({
       const filter = groups.findIndex(g => g.id === app.globalData.groupFilter)
       this.setData({ ...base, dueDate: /^\d{4}-\d{2}-\d{2}$/.test(options.due || '') ? options.due : '', groupIndex: filter + 1 })
     }
+    this.previewDates()
     // Fetch before the subscription button is enabled; the permission API itself stays in a direct tap.
     try {
       const status = await api.request('/auth/wechat')
@@ -62,9 +69,27 @@ Page({
   active(snapshot) { return !this._unloaded && api.isCurrent(snapshot || this._context) },
   onInput(event) { if (!this.data.busy && !this.data.subscribing) this.setData({ [event.currentTarget.dataset.field]: event.detail.value, savedNotice: '' }) },
   onPicker(event) { if (!this.data.busy && !this.data.subscribing) this.setData({ [event.currentTarget.dataset.field]: Number(event.detail.value) }) },
-  onDate(event) { if (!this.data.busy && !this.data.subscribing) this.setData({ [event.currentTarget.dataset.field]: event.detail.value }) },
-  clearDate(event) { if (!this.data.busy && !this.data.subscribing) this.setData({ [event.currentTarget.dataset.field]: '' }) },
-  pickDue(event) { if (!this.data.busy && !this.data.subscribing) this.setData({ dueDate: event.currentTarget.dataset.date }) },
+  rule() {
+    const d = this.data
+    return d.repeatIndex ? { utcOffset: d.utcOffset ?? -new Date().getTimezoneOffset(), type: recurrence.kinds[d.repeatIndex], interval: Number(d.interval),
+      until: d.until || null, anchor: d.anchor || d.dueDate || null, paused: d.paused } : null
+  },
+  previewDates() {
+    const dates = recurrence.upcoming(this.data.dueDate, this.rule(), null)
+    this.setData({ nextDates: dates.join(' / ') || '无后续日期' })
+  },
+  repeatChange(event) {
+    if (this.data.busy || this.data.subscribing) return
+    const key = event.currentTarget.dataset.field
+    const value = event.detail.value
+    this.setData(key === 'repeatIndex' ? { repeatIndex: Number(value), anchor: '', paused: false,
+      dueDate: this.data.dueDate || t.localDate() } : { [key]: value })
+    this.previewDates()
+  },
+  reanchor() { this.setData({ anchor: this.data.dueDate }); this.previewDates() },
+  onDate(event) { if (!this.data.busy && !this.data.subscribing) this.setData({ [event.currentTarget.dataset.field]: event.detail.value }); this.previewDates() },
+  clearDate(event) { if (!this.data.busy && !this.data.subscribing) this.setData({ [event.currentTarget.dataset.field]: '' }); this.previewDates() },
+  pickDue(event) { if (!this.data.busy && !this.data.subscribing) this.setData({ dueDate: event.currentTarget.dataset.date }); this.previewDates() },
   onImportant(event) { if (!this.data.busy && !this.data.subscribing) this.setData({ important: event.detail.value }) },
   onCompleted(event) { if (!this.data.busy && !this.data.subscribing) this.setData({ completed: event.detail.value }) },
 
@@ -95,15 +120,18 @@ Page({
       title: d.title.trim(), notes: d.notes, groupId: group ? group.id : null, priority: t.priorities[d.priorityIndex].value,
       important: d.important, startDate: d.startDate || null, dueDate: d.dueDate || null, remindAt,
     }
+    if (d.repeatIndex || d.id) draft.repeatRule = this.rule()
     if (d.id) draft.completed = d.completed
     this.setData({ busy: true, error: '' })
     try {
-      const { task } = await api.request(d.id ? `/tasks/${d.id}` : '/tasks', { method: d.id ? 'PATCH' : 'POST', data: draft })
+      const { task, nextTask, removedTaskId } = await api.request(d.id ? `/tasks/${d.id}` : '/tasks', { method: d.id ? 'PATCH' : 'POST', data: draft })
       api.assertCurrent(snapshot)
       if (!this.active(snapshot)) return
       app.dataChanged()
       const others = app.globalData.tasks.filter(item => item.id !== task.id)
       app.globalData.tasks = d.id ? app.globalData.tasks.map(item => (item.id === task.id ? task : item)) : [task, ...others]
+      app.globalData.tasks = app.globalData.tasks.filter(item => item.id !== removedTaskId && item.id !== nextTask?.id)
+      if (nextTask) app.globalData.tasks.unshift(nextTask)
       app.cacheLists()
       this._originalReminder = task.remindAt || null
       this.setData({ id: task.id, reminderDirty: false, savedRemindAt: task.remindAt || '', busy: false })

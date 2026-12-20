@@ -1,3 +1,4 @@
+import { upcoming, moveDates } from './recurrence.js';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { createHash, randomBytes } from 'node:crypto';
@@ -324,9 +325,9 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier
       await checkTaskGroup(connection, req.auth.user.id, input.groupId);
       const [result] = await connection.execute(
         `INSERT INTO tasks
-         (user_id, title, notes, group_id, priority, important, start_date, due_date, remind_at, completed, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, UTC_TIMESTAMP(3))`,
-        [req.auth.user.id, input.title, input.notes, input.groupId, input.priority, input.important, input.startDate, input.dueDate, input.remindAt],
+         (user_id, title, notes, group_id, priority, important, start_date, due_date, remind_at, repeat_rule, completed, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, UTC_TIMESTAMP(3))`,
+        [req.auth.user.id, input.title, input.notes, input.groupId, input.priority, input.important, input.startDate, input.dueDate, input.remindAt, JSON.stringify(input.repeatRule) ?? null],
       );
       if (requestId) await connection.execute(
         'INSERT INTO task_submissions (user_id, request_id, payload_hash, task_id) VALUES (?, ?, ?, ?)',
@@ -341,25 +342,61 @@ function createApp(pool, dummyPasswordHash, network, wechatLogin, wechatNotifier
 
   app.patch('/api/tasks/:id', async (req, res) => {
     const id = resourceId(req.params.id);
+    const changes = {};
     const task = await transaction(pool, async (connection) => {
       const [rows] = await connection.execute('SELECT * FROM tasks WHERE user_id = ? AND id = ? FOR UPDATE', [req.auth.user.id, id]);
       if (!rows[0]) fail('任务不存在', 404);
       const existing = publicTask(rows[0]);
       // Validate the merged record so partial edits cannot invert an existing date range.
-      const input = taskInput(req.body, existing);
+      const owner = req.auth.user.id;
+      let patch = req.body;
+      if (patch?.skipFrom !== undefined) {
+        bodyFields(patch, ['skipFrom']);
+        if (existing.completed || existing.dueDate !== patch.skipFrom) fail('待办已变化，请刷新', 409);
+        const [next] = upcoming(existing.dueDate, existing.repeatRule, null, 1);
+        if (!next) fail('暂无下一次可跳转');
+        patch = moveDates(existing, next);
+        await connection.execute('DELETE FROM wechat_reminders WHERE user_id=? AND task_id=?', [owner, id]);
+      }
+      const input = taskInput(patch, existing);
       await checkTaskGroup(connection, req.auth.user.id, input.groupId);
+      if (!existing.completed && input.completed && input.repeatRule) {
+        if (input.repeatRule.paused) fail('请先恢复重复或取消重复后再完成');
+        const [due] = upcoming(input.dueDate, input.repeatRule, null, 1);
+        if (due) {
+          const next = taskInput(moveDates(input, due), input);
+          const [created] = await connection.execute(
+            `INSERT INTO tasks (user_id,title,notes,group_id,priority,important,start_date,due_date,remind_at,
+              repeat_rule,repeat_parent,completed,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,FALSE,UTC_TIMESTAMP(3))`,
+            [owner,next.title,next.notes,next.groupId,next.priority,next.important,next.startDate,next.dueDate,
+              next.remindAt,JSON.stringify(next.repeatRule),id],
+          );
+          const [child] = await connection.execute('SELECT * FROM tasks WHERE id=?', [created.insertId]);
+          changes.nextTask = publicTask(child[0]);
+        }
+      } else if (existing.completed && !input.completed) {
+        const [children] = await connection.execute(
+          'SELECT id, repeat_edited FROM tasks WHERE repeat_parent=? AND user_id=? FOR UPDATE', [id, owner]);
+        if (children.length) {
+          const child = children[0];
+          const [subscriptions] = await connection.execute('SELECT task_id FROM wechat_reminders WHERE task_id=? FOR UPDATE', [child.id]);
+          if (child.repeat_edited || subscriptions.length) fail('下一次待办已变更，无法撤销', 409);
+          await connection.execute('DELETE FROM tasks WHERE id=? AND user_id=?', [child.id, owner]);
+          changes.removedTaskId = Number(child.id);
+        }
+      }
       const completedAt = input.completed ? (rows[0].completed_at || new Date()) : null;
       await connection.execute(
         `UPDATE tasks SET title = ?, notes = ?, group_id = ?, priority = ?, important = ?,
-         start_date = ?, due_date = ?, remind_at = ?, completed = ?, completed_at = ? WHERE user_id = ? AND id = ?`,
+         start_date = ?, due_date = ?, remind_at = ?, completed = ?, completed_at = ?, repeat_rule = ?, repeat_edited = TRUE WHERE user_id = ? AND id = ?`,
         [input.title, input.notes, input.groupId, input.priority, input.important,
-          input.startDate, input.dueDate, input.remindAt, input.completed, completedAt, req.auth.user.id, id],
+          input.startDate, input.dueDate, input.remindAt, input.completed, completedAt, JSON.stringify(input.repeatRule) ?? null, req.auth.user.id, id],
       );
       await bumpRevision(connection, req.auth.user.id);
       const [updated] = await connection.execute('SELECT * FROM tasks WHERE user_id = ? AND id = ?', [req.auth.user.id, id]);
       return publicTask(updated[0]);
     });
-    res.json({ task });
+    res.json({ task, ...changes });
   });
 
   app.delete('/api/tasks/:id', async (req, res) => {

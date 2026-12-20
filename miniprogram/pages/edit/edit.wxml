@@ -27,6 +27,16 @@
       <text wx:for="{{shortcuts}}" wx:key="name" class="shortcut {{dueDate === item.date ? 'selected' : ''}}" data-date="{{item.date}}" bindtap="pickDue">{{item.name}}</text>
     </view>
 
+    <text class="label">重复周期</text>
+    <picker range="{{repeatLabels}}" value="{{repeatIndex}}" data-field="repeatIndex" bindchange="repeatChange"><view class="picker">{{repeatLabels[repeatIndex]}} ›</view></picker>
+    <view wx:if="{{repeatIndex}}" class="repeat-panel">
+      <view wx:if="{{repeatIndex === 5}}">间隔天数（1 至 365）<input class="input" type="number" maxlength="3" value="{{interval}}" data-field="interval" bindinput="repeatChange"/></view>
+      <picker mode="date" start="{{dueDate}}" value="{{until}}" data-field="until" bindchange="repeatChange"><view>结束日 · {{until || '不限'}} ›</view></picker>
+      <text wx:if="{{until}}" data-field="until" bindtap="clearDate" class="clear">清除结束日</text>
+      <view>暂停重复 <switch color="#4879e7" checked="{{paused}}" data-field="paused" bindchange="repeatChange"/></view>
+      <view wx:if="{{anchor && anchor !== dueDate}}" bindtap="reanchor">以后按本次日期重复 ›</view>
+      <view>{{paused ? '恢复重复后可完成' : '后续 · ' + nextDates}}</view>
+    </view>
     <text class="label">提醒时间（本机时区）</text>
     <view class="dates">
       <view class="date"><picker disabled="{{busy || subscribing}}" mode="date" value="{{reminderDate}}" data-field="reminderDate" bindchange="onReminder"><view class="picker">{{reminderDate || '选择日期'}}</view></picker></view>

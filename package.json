@@ -1,6 +1,6 @@
 {
   "name": "shiguang-todo",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "拾光待办：基于要事第一的轻量个人计划工具",
   "author": "Shiguang",
   "license": "Apache-2.0",
@@ -27,7 +27,7 @@
     "ios:open": "npm run cap:sync && cap open ios",
     "init:db": "node server/init-db.js",
     "test:startup": "node tests/startup-benchmark.mjs",
-    "test": "node --test tests/*.test.js",
+    "test": "node scripts/sync-recurrence.mjs --check && node --test --test-concurrency=1 tests/*.test.js",
     "test:chrome": "node tests/chrome-extension-smoke.mjs",
     "test:ui": "playwright test"
   },

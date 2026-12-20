@@ -1,3 +1,4 @@
+const recurrence = require('../../utils/recurrence')
 const api = require('../../utils/api')
 const t = require('../../utils/tasks')
 
@@ -149,10 +150,20 @@ Page({
       dateLabel: (now.getMonth() + 1) + ' 月 ' + now.getDate() + ' 日  ·  星期' + '日一二三四五六'[now.getDay()],
       overdueCount: scoped.filter(task => !task.completed && task.dueDate && task.dueDate < today).length,
       groupName: group ? group.name : '',
+      planTotal: dueToday.length, planDone: dueToday.filter(task => task.completed).length,
       todayCount: dueToday.filter(task => !task.completed).length,
       progress: dueToday.length ? Math.round(dueToday.filter(task => task.completed).length / dueToday.length * 100) : 0,
     }
     if (view === 'all' || view === 'today') update.sections = t.sections(t.viewTasks(scoped, view, today), today)
+    if (view === 'today') {
+      const focus = recurrence.focusTasks(scoped, today)
+      update.sections = t.sections(t.viewTasks(scoped, view, today).filter(item => !focus.includes(item)), today)
+      update.sections.forEach(section => { if (section.key === 'today') section.label = '今日其余' })
+      if (focus.length) update.sections.unshift({ key: 'focus', label: '优先三件事', items: focus })
+    }
+    if (update.sections) for (const section of update.sections) {
+      for (const item of section.items) item.canSkip = !!recurrence.upcoming(item.dueDate, item.repeatRule, null, 1).length
+    }
     if (view === 'completed') update.completed = t.viewTasks(scoped, 'completed', today)
     if (view === 'quadrants') update.quadrants = t.quadrants(scoped, today)
     if (view === 'calendar') {
@@ -283,7 +294,16 @@ Page({
     }
   },
 
-  async toggle(event) {
+  reschedule(event) {
+    const { id, when } = event.currentTarget.dataset
+    const task = app.globalData.tasks.find(item => item.id === Number(id))
+    if (!task || task.completed) return
+    const today = t.localDate()
+    const monday = t.addDays(today, 7 - (t.parseDate(today).getDay() + 6) % 7)
+    const due = when === 'custom' ? event.detail.value : when === 'monday' ? monday : t.addDays(today, 1)
+    return this.toggle(event, when === 'skip' ? { skipFrom: task.dueDate } : recurrence.moveDates(task, due))
+  },
+  async toggle(event, patch) {
     if (this.readOnly()) return
     const id = Number(event.currentTarget.dataset.id)
     const current = app.globalData.tasks.find(task => task.id === id)
@@ -292,10 +312,12 @@ Page({
     this._toggles.add(id)
     const snapshot = api.context()
     try {
-      const { task } = await api.request(`/tasks/${id}`, { method: 'PATCH', data: { completed: !current.completed } })
+      const { task, nextTask, removedTaskId } = await api.request(`/tasks/${id}`, { method: 'PATCH', data: patch || { completed: !current.completed } })
       api.assertCurrent(snapshot)
       app.dataChanged()
-      app.globalData.tasks = app.globalData.tasks.map(item => (item.id === id ? task : item))
+      app.globalData.tasks = app.globalData.tasks.filter(item => item.id !== removedTaskId && item.id !== nextTask?.id)
+        .map(item => (item.id === id ? task : item))
+      if (nextTask) app.globalData.tasks.unshift(nextTask)
       app.cacheLists()
       this.render()
       if (this._visible && task.completed) {

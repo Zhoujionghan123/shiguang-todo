@@ -894,3 +894,46 @@ test('快捷录入保存提醒时间，重复点完成只请求一次，撤销�
     assert.equal(app.globalData.tasks[0].completed, false);
   } finally { page.onUnload(); config.API_BASE = original; }
 });
+
+test('小程序和服务端使用相同的重复日期及今日优先排序', async () => {
+  const mini = require('../miniprogram/utils/recurrence.js');
+  const server = await import('../server/recurrence.js');
+  for (const { upcoming, focusTasks } of [mini, server]) {
+    const from = '2028-01-28';
+    assert.deepEqual(upcoming(from, { type: 'weekdays' }, from), ['2028-01-31', '2028-02-01', '2028-02-02']);
+    assert.deepEqual(upcoming(from, { type: 'weekly', until: '2028-02-04' }, from), ['2028-02-04']);
+    assert.deepEqual(upcoming(from, { type: 'interval', interval: 3 }, '2028-02-05'), ['2028-02-06','2028-02-09','2028-02-12']);
+    assert.deepEqual(upcoming(from, { type: 'monthly', paused: true }, from), []);
+    const tasks = [1,2,3,4,5,6].map(id => ({ id, dueDate: id === 5 ? '2028-01-27' : from, priority: id === 2 ? 'high' : 'low', important: id === 1, completed: id === 6 }));
+    assert.deepEqual(focusTasks(tasks, from).map(t => t.id), [1,2,4]);
+  }
+});
+
+test('小程序页面预览、今日分区、改期、完成和撤销即时更新', async () => {
+  const original = config.API_BASE; config.API_BASE = "https://repeat.test";
+  const today = tasks.localDate();
+  const row = { id: 88, title: '每日记录', dueDate: today, completed: false, priority: 'medium', repeatRule: { type: 'daily' } };
+  const tomorrow = { ...row, id: 89, dueDate: tasks.addDays(today, 1) };
+  uiWx(({ data, success }) => success({ statusCode: 200, data: data.completed === true
+    ? { task: { ...row, completed: true }, nextTask: tomorrow }
+    : data.completed === false ? { task: row, removedTaskId: 89 } : { task: { ...row, ...data } } }));
+  const app = loadApp();
+  api.setToken('repeat-test'); api.setConsent(true);
+  app.globalData.tasks = [row];
+  const page = pageInstance(loadPage('pages/tasks/tasks', app));
+  const edit = pageInstance(loadPage('pages/edit/edit', app));
+  const event = { currentTarget: { dataset: { id: 88 } } };
+  try {
+    edit.repeatChange({ currentTarget: { dataset: { field: 'repeatIndex' } }, detail: { value: '1' } });
+    assert.ok(edit.data.nextDates.includes(tomorrow.dueDate));
+    page.setData({ view: 'today' }); page.render();
+    assert.equal(page.data.sections[0].key, 'focus');
+    await page.toggle(event);
+    assert.equal(page.data.planDone, 1);
+    assert.equal(app.globalData.tasks.length, 2);
+    await page.toggle(event);
+    assert.equal(app.globalData.tasks.length, 1);
+    await page.reschedule(event);
+    assert.equal(page.data.planTotal, 0);
+  } finally { api.setToken(''); page.onUnload(); config.API_BASE = original; }
+});

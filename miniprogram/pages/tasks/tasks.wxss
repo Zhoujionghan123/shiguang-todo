@@ -75,3 +75,7 @@
 .undo { position:fixed; bottom:42rpx; left:15%; right:15%; z-index:20; display:flex; align-items:center; justify-content:space-between; padding:8rpx 14rpx 8rpx 38rpx; border-radius:60rpx; background:#153e36; color:white; box-shadow:0 8rpx 22rpx #14362a33; animation:arrive .18s ease-out; }
 .undo text { color:#ffdbab; font-weight:600; padding:18rpx 28rpx; }
 .sync-note { font-size:23rpx; color:var(--muted); margin:-10rpx 8rpx 16rpx; text-align:right; }
+.plan-summary { background:#edf5ff; padding:22rpx; border-radius:22rpx; font-size:26rpx; color:#325688; }
+.plan-summary progress { margin-top:14rpx; }
+.plan-actions { display:flex; flex-wrap:wrap; gap:12rpx; margin:0 12rpx 20rpx 66rpx; }
+.plan-actions text,.plan-actions picker { padding:10rpx 16rpx; background:#f1f6ff; color:#355e9a; font-size:23rpx; border-radius:14rpx; }

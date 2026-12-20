@@ -2,7 +2,16 @@
 
 一款围绕「要事第一」设计的多端待办工具。支持个人账号、任务分组、优先级、重要性、截止日期、四象限、日历与甘特图，以及可置顶的桌面挂件、快捷录入和系统托盘。
 
-当前版本：**0.5.1**。Windows 客户端可用，macOS 已提供 Intel / Apple Silicon 构建入口，尚待真机验收。网页支持 iPhone / iPad 响应式布局。新增 Android / iOS App 工程（Capacitor）和微信小程序，均连接 HTTPS 服务端，尚未在真机上验收。服务端可在本机或 Docker 中运行，默认只接受本机连接，可按需开启局域网 HTTP 或 HTTPS 远程访问。
+当前版本：**0.6.0**。Windows 客户端可用，macOS 已提供 Intel / Apple Silicon 构建入口，尚待真机验收。网页支持 iPhone / iPad 响应式布局。新增 Android / iOS App 工程（Capacitor）和微信小程序，均连接 HTTPS 服务端，尚未在真机上验收。服务端可在本机或 Docker 中运行，默认只接受本机连接，可按需开启局域网 HTTP 或 HTTPS 远程访问。
+
+## 0.6.0 重复待办与今日计划
+
+- 在网页、桌面主窗口或微信小程序的待办详情中选择每天、周一至周五、每周、每月或每隔 1–365 天。截止日为首次执行日，可选结束日（含当天）、预览接下来三次、暂停或跳过本次。暂停后需先恢复或取消重复才能完成。
+- 每周按首次日期的星期重复，每月按原日期重复，例如 1 月 31 日 → 2 月末 → 3 月 31 日。改期默认只移动本次，需调整周期时在详情选择「以后按本次日期重复」。其他内容随下一次继承。重复周期按创建时的时区偏移计算，跨夏令时不自动校正。
+- 完成后保留历史，只生成一条后续待办，跳过早于今天的积压日期。开始日与提醒一起平移。微信订阅为单次授权，跳过或新生成后需重新订阅。撤销会回收未修改的下一次，若已修改、完成或订阅，服务端将拒绝撤销以保护数据。
+- 进入「今日聚焦」（小程序「今日」），按重要标记、优先级、新建顺序自动选出最多三件今日要事，完成后自动补位。逾期另列，不计入今日完成率。可移至明天、下周一或自选日期。桌面挂件今日视图同步优先排序。
+- 升级前先备份数据库，先更新服务端再更新客户端。服务端首次启动自动给 tasks 增加 repeat_rule、repeat_parent 和 repeat_edited 列，需要 ALTER 权限。旧客户端仍可完成重复任务，生成逻辑在服务端。微信开发者工具请重新导入本版本生成目录，真机检查提醒授权后再发布。
+- 日期算法维护在 `server/recurrence.js`，修改后运行 `node scripts/sync-recurrence.mjs` 更新小程序副本，`npm test` 会检查两者是否一致。
 
 ## 0.5.1 同步和提醒体验
 
@@ -59,7 +68,7 @@
 ### 微信小程序本机配置
 
 1. 复制根目录的 `miniprogram.local.example.json` 为 `miniprogram.local.json`。填写小程序 AppID 和实际 HTTPS 服务地址，地址末尾不加斜杠。AppSecret 仅配置在服务端。
-2. 在项目根目录运行 `npm run mini:prepare`，将生成的 `release/0.5.1/miniprogram/` 导入微信开发者工具。源码变更后重新运行命令。请勿直接编辑生成目录。
+2. 在项目根目录运行 `npm run mini:prepare`，将生成的 `release/0.6.0/miniprogram/` 导入微信开发者工具。源码变更后重新运行命令。请勿直接编辑生成目录。
 3. 按[移动端指南](docs/mobile-and-miniprogram.md)配置 request 合法域名、WechatSI 插件和订阅提醒，再用真机验证登录、连续录入、断网重试和语音授权。
 
 本机配置与生成目录均由 Git 忽略。调试加载速度时，开发者工具控制台中的「待办加载耗时」分别记录身份校验、数据加载与下一次渲染回调的毫秒数，不记录任务内容。
@@ -207,7 +216,7 @@ npm run pack:mac:arm64  # Apple Silicon
 # 同时构建两种架构使用 npm run pack:mac
 ```
 
-输出位于 `release/0.5.1/`，文件名含 `macOS arm64` 或 `macOS x64`，每种架构生成 DMG 和 ZIP。打包脚本拒绝在 Windows/Linux 上执行，不复用 Windows 的 Electron 二进制。图标由已有 SVG 转换为 ICNS。
+输出位于 `release/0.6.0/`，文件名含 `macOS arm64` 或 `macOS x64`，每种架构生成 DMG 和 ZIP。打包脚本拒绝在 Windows/Linux 上执行，不复用 Windows 的 Electron 二进制。图标由已有 SVG 转换为 ICNS。
 
 客户端保留服务器设置、独立登录状态、桌面挂件和关闭询问，并补齐 macOS 应用菜单及 `⌘` 快捷键。它不会启动后端或携带数据库配置；可连接 Mac 本机服务端，或按远程访问指南连接其他服务器。
 
@@ -234,7 +243,7 @@ npm run ios:open        # 仅在 Mac 上执行，同步工程后用 Xcode 构建
 
 目前 Android APK 已能在 Windows 上构建，但尚未在模拟器或真机上运行；iOS 工程尚未在 Mac 上构建；小程序已通过逻辑测试和真实服务端联调，尚未在微信开发者工具中运行。App 图标仍为默认资源，小程序暂不提供甘特图。
 
-## Docker 部署（0.5.1）
+## Docker 部署（0.6.0）
 
 首次部署请先阅读 [Docker 完整部署文档](docs/docker-deployment.md)，确认源码包含匹配的 `package-lock.json`。默认只在宿主机本机发布端口，远程服务器可通过 SSH 隧道连接；需要直接访问时按 [远程访问指南](docs/remote-access.md#5-docker-部署的远程访问) 配置，不要开放数据库端口。
 
@@ -246,7 +255,7 @@ Copy-Item .env.docker.example .env.docker
 docker compose --env-file .env.docker up -d --build --wait
 ```
 
-首次构建生成本地镜像 `shiguang-todo:0.5.1`，启动 MySQL 8.4 和服务端；MySQL 就绪后自动幂等建表。浏览器和桌面客户端连接 `http://127.0.0.1:3001`。若原生服务已占用 3001，将 `APP_PORT` 改为其他空闲端口，并同步修改客户端地址。
+首次构建生成本地镜像 `shiguang-todo:0.6.0`，启动 MySQL 8.4 和服务端；MySQL 就绪后自动幂等建表。浏览器和桌面客户端连接 `http://127.0.0.1:3001`。若原生服务已占用 3001，将 `APP_PORT` 改为其他空闲端口，并同步修改客户端地址。
 
 - `.env.docker` 独立于原生 `.env` / `server-config.json`；数据库密码必须填写，否则 Compose 拒绝启动。密码包含 `$`、`#` 或空格时使用单引号包裹，配置文件不要提交或分享。
 - 数据保存在 `mysql_data` 命名卷，与本机 MySQL 完全独立，不会自动迁移既有待办。普通停止和重建镜像保留数据；不要删除数据库卷，升级前先备份。MySQL 只在空卷初始化账号，后续修改配置文件不会修改库内密码，需同步维护数据库账号。
@@ -270,8 +279,8 @@ docker compose --env-file .env.docker up -d --build --wait
 | --- | --- |
 | `npm run desktop:dev` | 同时启动开发服务、Vite 与 Electron；开发 API 固定使用本机 3001 端口 |
 | `npm start` | 独立运行服务端，默认只监听 `127.0.0.1`，远程访问按 `network` 配置 |
-| `npm run pack:win` | 构建 Windows 客户端 ZIP，输出到 `release/0.5.1/` |
-| `npm run pack:server` | 将已构建页面、后端和运行依赖打包到 `release/0.5.1/server/` |
+| `npm run pack:win` | 构建 Windows 客户端 ZIP，输出到 `release/0.6.0/` |
+| `npm run pack:server` | 将已构建页面、后端和运行依赖打包到 `release/0.6.0/server/` |
 | `npm run pack:mac` | 在 Mac 上构建 Intel 与 Apple Silicon 客户端 DMG / ZIP |
 | `npm run android:debug` | 构建网页并同步到 Android 工程，生成调试 APK；`android:release` 生成未签名的 release 包 |
 | `npm run ios:open` | 在 Mac 上同步 iOS 工程并打开 Xcode |

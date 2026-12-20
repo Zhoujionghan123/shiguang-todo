@@ -223,3 +223,28 @@ test('提醒并发：发送前复查改期/完成/删除/清除，续订不丢�
     });
   });
 });
+
+test('重复任务并发完成只生成一次，撤销保护已编辑的后续任务', async () => {
+  await withServer({}, async ({ call, account }) => {
+    const token = await account();
+    const create = (body, status = 201) => call('POST', '/api/tasks', { token, body: { title: '月底对账', ...body }, status });
+    await create({ repeatRule: { type: 'daily' } }, 400);
+    await create({ dueDate: '2096-01-31', repeatRule: { type: 'interval', interval: 0 } }, 400);
+    const { task } = await create({ dueDate: '2096-01-31', startDate: '2096-01-30',
+      remindAt: '2096-01-31T01:00:00Z', repeatRule: { type: 'monthly' } });
+    const patch = (body, status = 200, id = task.id) => call('PATCH', '/api/tasks/' + id, { token, body, status });
+    const results = await Promise.all([patch({ completed: true }), patch({ completed: true })]);
+    const children = results.map(r => r.nextTask).filter(Boolean);
+    assert.equal(children.length, 1);
+    assert.equal(children[0].dueDate, '2096-02-29');
+    assert.equal(children[0].startDate, '2096-02-28');
+    assert.equal(children[0].remindAt, '2096-02-29T01:00:00.000Z');
+    assert.equal((await patch({ completed: false })).removedTaskId, children[0].id);
+    await patch({ skipFrom: task.dueDate });
+    await patch({ skipFrom: task.dueDate }, 409);
+    const { nextTask } = await patch({ completed: true });
+    assert.equal(nextTask.dueDate, '2096-03-31');
+    await patch({ title: '已更改' }, 200, nextTask.id);
+    await patch({ completed: false }, 409);
+  });
+});

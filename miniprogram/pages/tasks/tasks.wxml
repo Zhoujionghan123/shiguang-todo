@@ -4,6 +4,7 @@
     <view class="task-body" data-id="{{id}}" bindtap="open">
       <view class="task-title">{{title}}</view>
       <view class="task-meta">
+        <text wx:if="{{repeatRule}}" class="tag tag-blue">{{repeatRule.paused ? '已暂停' : '↻ 重复'}}</text>
         <text class="tag {{overdue ? 'tag-red' : ''}}">{{dueText}}</text>
         <text class="tag tag-red" wx:if="{{priority === 'high'}}">高优先级</text>
         <text class="tag tag-blue" wx:if="{{important}}">重要</text>
@@ -71,10 +72,23 @@
   <view wx:elif="{{loading}}" aria-label="正在加载"><view class="skeleton" wx:for="{{[1,2,3]}}" wx:key="*this"></view></view>
 
   <block wx:elif="{{view === 'all' || view === 'today'}}">
+    <view class="plan-summary" wx:if="{{view === 'today'}}">今日计划 · 已完成 {{planDone}}/{{planTotal}} · 逾期另列
+      <progress percent="{{progress}}" activeColor="#4879e7" stroke-width="4" border-radius="4" />
+    </view>
     <view class="empty" wx:if="{{!sections.length}}">{{view === 'today' ? '今天没有待办，给自己留点空白。' : '还没有待办，先记下一件小事吧。'}}</view>
     <view wx:for="{{sections}}" wx:key="key" wx:for-item="section" class="section">
       <view class="section-label {{section.key === 'overdue' ? 'overdue' : ''}}">{{section.label}} · {{section.items.length}}</view>
-      <view class="card list"><template wx:for="{{section.items}}" wx:key="id" is="task" data="{{...item}}" /></view>
+      <view class="card list"><block wx:for="{{section.items}}" wx:key="id">
+        <template is="task" data="{{...item}}" />
+        <view class="plan-actions" wx:if="{{view === 'today' || item.canSkip}}">
+          <block wx:if="{{view === 'today'}}">
+            <text data-id="{{item.id}}" bindtap="reschedule">明天</text>
+            <text data-id="{{item.id}}" data-when="monday" bindtap="reschedule">下周一</text>
+            <picker mode="date" value="{{item.dueDate}}" data-id="{{item.id}}" data-when="custom" bindchange="reschedule">改期</picker>
+          </block>
+          <text wx:if="{{item.canSkip}}" data-id="{{item.id}}" data-when="skip" bindtap="reschedule">跳过本次</text>
+        </view>
+      </block></view>
     </view>
   </block>
 

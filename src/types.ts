@@ -11,6 +11,7 @@ export interface Task {
   startDate: string | null
   dueDate: string | null
   remindAt: string | null
+  repeatRule?: import('../server/recurrence').RepeatRule | null
   completed: boolean
   createdAt: string
   completedAt: string | null

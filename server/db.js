@@ -54,6 +54,17 @@ async function migrate(pool) {
   if (!columns.length) {
     await pool.query('ALTER TABLE tasks ADD COLUMN remind_at DATETIME(3) NULL AFTER due_date, ADD KEY tasks_remind (remind_at)');
   }
+  const [repeatColumns] = await pool.query(
+    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tasks' AND COLUMN_NAME = 'repeat_rule'",
+  );
+  if (!repeatColumns.length) {
+    try {
+      await pool.query(`ALTER TABLE tasks ADD COLUMN repeat_rule JSON NULL,
+        ADD COLUMN repeat_parent BIGINT UNSIGNED NULL UNIQUE, ADD COLUMN repeat_edited BOOLEAN NOT NULL DEFAULT FALSE`);
+    } catch (error) {
+      if (error.code !== 'ER_DUP_FIELDNAME') throw error;
+    }
+  }
   const [reminderColumns] = await pool.query(
     "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wechat_reminders' AND COLUMN_NAME = 'revision'",
   );

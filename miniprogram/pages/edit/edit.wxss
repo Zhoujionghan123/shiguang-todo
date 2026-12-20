@@ -12,3 +12,4 @@
 .reminder-shortcut { margin: 0 !important; min-height: 88rpx; display: flex; align-items: center; background: #e9eef9; color: #3d5aa8; border-radius: 16rpx; }
 .reminder-hint { color: #596272; font-size: 26rpx; margin-top: 12rpx; line-height: 1.6; }
 .reminder-card { margin-top: 24rpx; }
+.repeat-panel { padding:22rpx; border-radius:22rpx; background:#eff6ff; color:#325688; font-size:25rpx; line-height:2.2; }

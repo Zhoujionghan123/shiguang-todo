@@ -361,3 +361,39 @@ test('多窗口慢响应：旧登录、旧401、旧刷新和旧编辑器不得�
     await pool.end();
   }
 });
+
+test('今日计划创建重复待办、改期、完成与撤销', async ({ page }) => {
+  const email = `plan-${Date.now()}@shiguang.local`;
+  const pool = await createDatabasePool();
+  try {
+    await page.goto('/');
+    await page.getByRole('button', { name: '注册账户', exact: true }).click();
+    await page.locator('input[name=name]').fill('今日计划');
+    await page.locator('input[name=email]').fill(email);
+    await page.locator('input[name=password]').fill('UiValidation2026!');
+    await page.getByRole('button', { name: '创建我的空间', exact: true }).click();
+    await page.locator('.list-tabs').getByText('今日聚焦').click();
+    await page.getByLabel('详细添加待办').click();
+    await page.getByLabel('待办内容', { exact: true }).fill('晨间记录');
+    await page.getByLabel('重复周期').selectOption('daily');
+    await expect(page.locator('.repeat-box small')).toContainText(plusDays(1));
+    await page.getByRole('dialog').getByRole('button', { name: '添加待办', exact: true }).click();
+    await expect(page.locator('.daily-plan')).toContainText('0/1');
+    await expect(page.locator('.task-section h3')).toContainText('优先三件事');
+    await page.locator('.plan-actions').getByText('明天').click();
+    await expect(page.locator('.daily-plan')).toContainText('0/0');
+    await page.locator('.list-tabs').getByText('全部待办').click();
+    const complete = page.getByRole('button', { name: '完成：晨间记录', exact: true });
+    await complete.click();
+    await expect(page.locator('.task-row')).toContainText(plusDays(2).split('-').slice(1).map(Number).join('月') + '日');
+    await page.locator('.list-tabs').getByText('已完成').click();
+    await page.getByRole('button', { name: '恢复：晨间记录', exact: true }).click();
+    await expect(page.locator('.task-row')).toHaveCount(0);
+    await page.locator('.list-tabs').getByText('全部待办').click();
+    await expect(complete).toHaveCount(1);
+    await expect(page.locator('.task-row')).toContainText('明天');
+  } finally {
+    await pool.execute('DELETE FROM users WHERE email=?', [email]);
+    await pool.end();
+  }
+});

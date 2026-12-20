@@ -1,3 +1,4 @@
+import { focusTasks } from '../server/recurrence.js'
 import { useEffect, useState, type FormEvent, type RefObject } from 'react'
 import { ArrowUpRight, CalendarDays, Check, ChevronDown, CircleHelp, Flag, GripHorizontal, LayoutList, LoaderCircle, LogOut, Maximize2, Minus, Pin, PinOff, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react'
 import { addDays, localDate, parseDate, type Group, type Priority, type Task, type TaskDraft, type User, type View } from './types'
@@ -110,6 +111,9 @@ export default function Widget(props: WidgetProps) {
   const listView = ['all', 'today', 'completed'].includes(view)
   const count = tasks.filter(task => !task.completed).length
   const today = localDate()
+  const focus = view === 'today' ? focusTasks(filtered, today) : []
+  const ordered = focus.length ? [...focus, ...filtered.filter(task => !focus.includes(task))] : filtered
+  const planned = tasks.filter(task => task.dueDate === today)
   return <>
     <WidgetTitlebar onError={props.onError} />
     <div className="widget-toolbar">
@@ -126,8 +130,8 @@ export default function Widget(props: WidgetProps) {
     </section>
     <main className={`widget-body widget-view-${view}`}>
       {props.loadError ? <div className="widget-load-error"><p>{props.loadError}</p><button className="secondary-button" onClick={props.onRefresh}><RefreshCw size={14} />重新连接</button></div> : props.loading && !tasks.length ? <div className="inline-loading"><LoaderCircle className="spin" size={18} />正在加载待办…</div> : listView ? <>
-        <div className="widget-list-heading"><span>{view === 'today' ? '今天与逾期事项' : view === 'completed' ? '完成记录' : '按轻重缓急排列'}</span><span>{filtered.length} 项</span></div>
-        {filtered.length ? <div className="widget-task-list">{filtered.map(task => <TaskRow key={task.id} task={task} groups={groups} onToggle={props.onToggle} onEdit={props.onEdit} busy={props.busyIds.includes(task.id)} />)}</div> : <EmptyState small title={props.query ? '没有匹配的待办' : view === 'completed' ? '完成的事项会留在这里' : '从一件小事开始'} text={props.query ? '试试其他关键词，或清空搜索。' : '在上方输入即可记录，也支持「明天 提交方案」。'} />}
+        <div className="widget-list-heading"><span>{view === 'today' ? `今日计划 · 已完成 ${planned.filter(task => task.completed).length}/${planned.length} · 含逾期清单` : view === 'completed' ? '完成记录' : '按轻重缓急排列'}</span><span>{filtered.length} 项</span></div>
+        {filtered.length ? <div className="widget-task-list">{ordered.map(task => <TaskRow key={task.id} task={task} groups={groups} onToggle={props.onToggle} onEdit={props.onEdit} busy={props.busyIds.includes(task.id)} />)}</div> : <EmptyState small title={props.query ? '没有匹配的待办' : view === 'completed' ? '完成的事项会留在这里' : '从一件小事开始'} text={props.query ? '试试其他关键词，或清空搜索。' : '在上方输入即可记录，也支持「明天 提交方案」。'} />}
       </> : view === 'quadrants' ? <QuadrantView tasks={tasks} groups={groups} onToggle={props.onToggle} onEdit={props.onEdit} busyIds={props.busyIds} onAdd={q => props.onAdd(null, { important: q < 2, priority: q === 0 || q === 2 ? 'high' : 'medium' })} /> : view === 'calendar' ? <DeskCalendar {...props} /> : <GanttView tasks={tasks} groups={groups} onEdit={props.onEdit} compact />}
     </main>
     <footer className="widget-footer"><span className="widget-user" title={props.user.email}>{props.user.name}<span>· {count} 项待办 {props.syncLabel}</span></span><div>{window.desktop && <button className="icon-button" aria-label="服务器设置" title="服务器设置" onClick={() => void window.desktop!.openConnectionSettings().catch(error => props.onError?.(error.message))}><Settings2 size={14} /></button>}<button className="icon-button" aria-label="刷新待办" title="刷新待办" disabled={props.loading} onClick={props.onRefresh}><RefreshCw size={14} className={props.loading ? 'spin' : ''} /></button><button className="icon-button" aria-label="使用帮助" title="使用帮助" onClick={props.onHelp}><CircleHelp size={14} /></button><button className="icon-button" aria-label="退出登录" title="退出登录" onClick={props.onLogout}><LogOut size={14} /></button></div></footer>

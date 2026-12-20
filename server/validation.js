@@ -1,3 +1,5 @@
+import { kinds } from './recurrence.js';
+
 export class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -104,7 +106,7 @@ export function groupInput(body, existing) {
 }
 
 export function taskInput(body, existing) {
-  const fields = ['title', 'notes', 'groupId', 'priority', 'important', 'startDate', 'dueDate', 'remindAt'];
+  const fields = ['title', 'notes', 'groupId', 'priority', 'important', 'startDate', 'dueDate', 'remindAt', 'repeatRule'];
   if (existing) fields.push('completed');
   bodyFields(body, fields, { partial: !!existing });
   const merged = {
@@ -127,6 +129,19 @@ export function taskInput(body, existing) {
   if (task.startDate && task.dueDate && task.startDate > task.dueDate) {
     fail('开始日期不能晚于截止日期');
   }
+  if (merged.repeatRule != null) {
+    const rule = bodyFields(merged.repeatRule, ['type', 'interval', 'anchor', 'until', 'paused', 'utcOffset']);
+    if (!task.dueDate) fail('重复待办需要截止日期');
+    if (!rule.type || !kinds.includes(rule.type)) fail('重复类型无效');
+    const interval = rule.type === 'interval' ? rule.interval : 1;
+    if (!Number.isInteger(interval) || interval < 1 || interval > 365) fail('重复间隔须为 1 至 365 天');
+    const until = dateOnly(rule.until ?? null, '重复结束日');
+    if (until && until < task.dueDate) fail('重复结束日不能早于截止日期');
+    const anchor = dateOnly(rule.anchor ?? task.dueDate, '重复基准日');
+    const utcOffset = rule.utcOffset ?? 480;
+    if (!Number.isInteger(utcOffset) || Math.abs(utcOffset) > 840) fail('时区偏移无效');
+    task.repeatRule = { utcOffset, type: rule.type, anchor, interval, until, paused: boolean(rule.paused ?? false, '暂停重复') };
+  }
   return task;
 }
 
@@ -148,6 +163,7 @@ export function publicTask(row) {
     important: Boolean(row.important),
     startDate: row.start_date,
     dueDate: row.due_date,
+    ...(row.repeat_rule ? { repeatRule: typeof row.repeat_rule === 'string' ? JSON.parse(row.repeat_rule) : row.repeat_rule } : {}),
     remindAt: row.remind_at ? row.remind_at.toISOString() : null,
     completed: Boolean(row.completed),
     createdAt: row.created_at.toISOString(),

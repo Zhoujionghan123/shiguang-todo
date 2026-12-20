@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import waitOn from 'wait-on';
 import { createDatabasePool } from '../server/db.js';
 
-const executable = path.resolve(process.argv[2] || 'release/0.5.1/win-unpacked/拾光待办.exe');
+const executable = path.resolve(process.argv[2] || 'release/0.6.0/win-unpacked/拾光待办.exe');
 const profile = await fs.mkdtemp(path.resolve('.test-artifacts/portable-profile-'));
 if (process.env.SHIGUANG_SERVER_URL) await fs.writeFile(path.join(profile, 'desktop-window.json'), JSON.stringify({ serverURL: process.env.SHIGUANG_SERVER_URL }));
 const email = `portable-${Date.now()}@shiguang.local`;

@@ -17,8 +17,8 @@ function save(server, user, tasks, groups) {
   const snapshot = {
     server, owner: user.id, saved: Date.now(),
     groups: groups.map(({ id, name, color }) => ({ id, name, color })),
-    tasks: tasks.map(({ id, title, groupId, priority, important, dueDate, remindAt, completed, completedAt }) =>
-      ({ id, title, groupId, priority, important, dueDate, remindAt, completed, completedAt })),
+    tasks: tasks.map(({ id, title, groupId, priority, important, dueDate, remindAt, repeatRule, completed, completedAt }) =>
+      ({ id, title, groupId, priority, important, dueDate, remindAt, repeatRule, completed, completedAt })),
   }
   try { wx.setStorageSync(KEY, snapshot); return true }
   catch (_) { clear(); return false }
