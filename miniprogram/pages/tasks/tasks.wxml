@@ -76,7 +76,7 @@
     <view class="plan-summary" wx:if="{{view === 'today'}}">今日计划 · 已完成 {{planDone}}/{{planTotal}} · 逾期另列
       <progress percent="{{progress}}" activeColor="#4879e7" stroke-width="4" border-radius="4" />
     </view>
-    <view class="empty" wx:if="{{!sections.length}}">{{view === 'today' ? '今天没有待办，给自己留点空白。' : '还没有待办，先记下一件小事吧。'}}</view>
+    <view class="empty" wx:if="{{!sections.length}}">{{view === 'today' ? '今天没有待办。' : '还没有待办，先记下一件小事吧。'}}</view>
     <view wx:for="{{sections}}" wx:key="key" wx:for-item="section" class="section">
       <view class="section-label {{section.key === 'overdue' ? 'overdue' : ''}}">{{section.label}} · {{section.items.length}}</view>
       <view class="card list"><block wx:for="{{section.items}}" wx:key="id">

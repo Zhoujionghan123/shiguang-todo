@@ -20,6 +20,7 @@
 !docs/*.md
 !docs/images/
 !docs/images/*.png
+!docs/images/*.jpg
 !server/
 !server/*.js
 !server/*.d.ts

@@ -2,7 +2,7 @@
   <view class="hero">
     <view class="brand"><text class="brand-mark">✓</text>拾光<text class="brand-suffix">待办</text></view>
     <view class="hero-title">每一份重要，都值得被好好安排。</view>
-    <view class="subtitle">收集生活的琐碎，理清工作的轻重。</view>
+    <view class="subtitle">记下待办，按日期或优先级查看。</view>
   </view>
 
   <view class="card server-card">
